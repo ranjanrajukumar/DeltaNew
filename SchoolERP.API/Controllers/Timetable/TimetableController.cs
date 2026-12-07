@@ -7,7 +7,8 @@ using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Common;
+using SchoolERP.Contracts.DTOs.Timetable;
 
 namespace SchoolERP.API.Controllers;
 
@@ -22,8 +23,8 @@ public sealed class TimetableController(ITimetableService timetable) : Controlle
 
     /// <summary>[{ period, label, kind: class|break, start, end }]: rows numbered 1, 2, 3 ... in time order, not overlapping.</summary>
     [HttpPut("periods")]
-    public async Task<IActionResult> SavePeriods([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonNode? body, [FromQuery] string? board, CancellationToken ct) =>
-        Ok(await timetable.SavePeriodsAsync(body, board, ct));
+    public async Task<IActionResult> SavePeriods([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] List<BellPeriodRequestDto?>? periods, [FromQuery] string? board, CancellationToken ct) =>
+        Ok(await timetable.SavePeriodsAsync(periods, board, ct));
 
     /// <summary>?classId= or ?staffId= : a class's week, or one teacher's week.</summary>
     [HttpGet]
@@ -40,19 +41,19 @@ public sealed class TimetableController(ITimetableService timetable) : Controlle
 
     /// <summary>{ staffId, blocked: [{ day, period }] } replaces the teacher's blocked periods.</summary>
     [HttpPut("availability")]
-    public async Task<IActionResult> SaveAvailability([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        Ok(new { blocked = await timetable.SaveAvailabilityAsync(json, ct) });
+    public async Task<IActionResult> SaveAvailability([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] TeacherAvailabilityRequestDto? request, CancellationToken ct) =>
+        Ok(new { blocked = await timetable.SaveAvailabilityAsync(request.OrEmpty(), ct) });
 
-    /// <summary>{ classIds?: [], replace?: boolean, days?: [1..6], maxTeacherPerDay?: n }: fills the week automatically.</summary>
+    /// <summary>{ classIds?: [], replace?: boolean, days?: [1..7], maxTeacherPerDay?: n }: fills the week automatically.</summary>
     [HttpPost("generate")]
-    public async Task<IActionResult> Generate([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        Ok(await timetable.GenerateAsync(json, ct));
+    public async Task<IActionResult> Generate([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] TimetableGenerateRequestDto? request, CancellationToken ct) =>
+        Ok(await timetable.GenerateAsync(request.OrEmpty(), ct));
 
     /// <summary>{ classId, day, period, subjectId, staffId?, roomId? }: places a subject; the same class/day/period is replaced.</summary>
     [HttpPost]
-    public async Task<IActionResult> Place([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> Place([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] TimetableSlotRequestDto? request, CancellationToken ct)
     {
-        await timetable.PlaceAsync(json, ct);
+        await timetable.PlaceAsync(request.OrEmpty(), ct);
         return StatusCode(201, new { ok = true });
     }
 

@@ -1,11 +1,11 @@
 using System.Globalization;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Attendance;
 using SchoolERP.Domain.Entities;
 using AttendanceMark = SchoolERP.Domain.Entities.Attendance;
 
@@ -48,21 +48,18 @@ public sealed partial class AttendanceService(
     }
 
     /// <summary>The records sent as [{ studentId, status, arrivalTime?, note? }].</summary>
-    public static List<Mark> ReadMarks(JsonNode? records) =>
-        (records as JsonArray ?? []).Select(n =>
-        {
-            var r = new Body(n as JsonObject);
-            return new Mark(r.Int("studentId") ?? 0, r.Str("status"), r.Truthy("arrivalTime") ? r.Str("arrivalTime") : null, r.Str("note"));
-        }).ToList();
+    public static List<Mark> ReadMarks(IEnumerable<AttendanceRecordItemDto?>? records) =>
+        (records ?? []).Select(r => new Mark(
+            r?.StudentId ?? 0, r?.Status, string.IsNullOrEmpty(r?.ArrivalTime) ? null : r.ArrivalTime, r?.Note)).ToList();
 
     /// <summary>
     /// Saves a day's marks atomically. Changing a mark that already exists is a correction: it is logged with the old and new
     /// value and who made it, and for any date before today a reason is required.
     /// </summary>
-    public async Task<(int Saved, int Corrected)> SaveAsync(string? dateText, JsonNode? recordsNode, string? reason, int userId, string? userName, string? role, CancellationToken ct = default)
+    public async Task<(int Saved, int Corrected)> SaveAsync(AttendanceSaveRequestDto request, int userId, string? userName, string? role, CancellationToken ct = default)
     {
-        if (recordsNode is not JsonArray { Count: > 0 }) throw HttpException.BadRequest("records must be a non-empty list");
-        return await SaveAsync(dateText, ReadMarks(recordsNode), reason, userId, userName, role, ct);
+        if (request.Records is not { Count: > 0 }) throw HttpException.BadRequest("records must be a non-empty list");
+        return await SaveAsync(request.Date, ReadMarks(request.Records), request.Reason, userId, userName, role, ct);
     }
 
     public async Task<(int Saved, int Corrected)> SaveAsync(string? dateText, IReadOnlyList<Mark> records, string? reason, int userId, string? userName, string? role, CancellationToken ct = default)

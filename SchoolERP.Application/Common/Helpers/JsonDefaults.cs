@@ -22,6 +22,9 @@ public static class JsonDefaults
         options.Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
         // timestamps are stored in UTC; one read without EF Core's UTC marker (a Dapper query) still gets the "Z"
         if (!options.Converters.Any(c => c is UtcDateTimeConverter)) options.Converters.Add(new UtcDateTimeConverter());
+        // request bodies: scalars are read like form input ('5' → 5, '' → null, 'true' → true, timestamps → dates)
+        foreach (var c in LenientConverters.All)
+            if (!options.Converters.Any(existing => existing.GetType() == c.GetType())) options.Converters.Add(c);
         return options;
     }
 

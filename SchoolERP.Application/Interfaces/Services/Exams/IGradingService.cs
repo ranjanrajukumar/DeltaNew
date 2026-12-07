@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SchoolERP.Application.Common.Helpers;
+using SchoolERP.Contracts.DTOs.Exams;
 using SchoolERP.Application.Modules.Exams;
 using SchoolERP.Domain.Entities;
 

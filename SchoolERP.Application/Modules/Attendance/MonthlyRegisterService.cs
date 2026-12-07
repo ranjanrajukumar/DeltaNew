@@ -5,6 +5,7 @@ using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Attendance;
 
 namespace SchoolERP.Application.Modules.Attendance;
 
@@ -149,18 +150,18 @@ public sealed partial class MonthlyRegisterService(
     }
 
     /// <summary>One edit on the register: { id, date, status, note? }.</summary>
-    public sealed record Change(int Id, string Date, string? Status, string? Note);
+    public sealed record Change(int Id, string Date, string? Status, string? Note)
+    {
+        /// <summary>An edit as sent: a missing id is 0, a missing date is '', a blank note is none.</summary>
+        public static Change From(int? id, string? date, string? status, string? note) =>
+            new(id ?? 0, date ?? "", status, string.IsNullOrEmpty(note) ? null : note);
+    }
 
     /// <summary>Validates edits made on the register: inside one month, none in the future, a known status. Grouped by date.</summary>
-    public static SortedDictionary<string, List<Change>> CheckChanges(string? month, JsonNode? changes, string[] statuses)
+    public static SortedDictionary<string, List<Change>> CheckChanges(string? month, IReadOnlyList<Change>? changes, string[] statuses)
     {
         Bounds(month);
-        if (changes is not JsonArray { Count: > 0 } list) throw HttpException.BadRequest("Nothing to save");
-        var parsed = list.Select(n =>
-        {
-            var b = new Body(n as JsonObject);
-            return new Change(b.Int("id") ?? 0, b.Str("date") ?? "", b.Str("status"), b.Truthy("note") ? b.Str("note") : null);
-        }).ToList();
+        if (changes is not { Count: > 0 } parsed) throw HttpException.BadRequest("Nothing to save");
         foreach (var c in parsed)
         {
             if (!IsoDate().IsMatch(c.Date) || !c.Date.StartsWith(month!, StringComparison.Ordinal))
@@ -178,10 +179,10 @@ public sealed partial class MonthlyRegisterService(
     }
 
     /// <summary>Saves edits to student marks one day at a time through the normal flow, so corrections are logged and past changes need a reason.</summary>
-    public async Task<object> SaveStudentMonthlyAsync(JsonObject? body, int userId, string? userName, string? role, CancellationToken ct = default)
+    public async Task<object> SaveStudentMonthlyAsync(MonthlyAttendanceRequestDto request, int userId, string? userName, string? role, CancellationToken ct = default)
     {
-        var b = new Body(body);
-        var byDate = CheckChanges(b.Str("month"), body?["changes"], AttendanceService.Statuses);
+        var changes = request.Changes?.Select(c => Change.From(c?.Id, c?.Date, c?.Status, c?.Note)).ToList();
+        var byDate = CheckChanges(request.Month, changes, AttendanceService.Statuses);
         int saved = 0, corrected = 0;
         foreach (var (dateText, list) in byDate)
         {
@@ -195,7 +196,7 @@ public sealed partial class MonthlyRegisterService(
                 c.Id, c.Status,
                 existing.GetValueOrDefault(c.Id)?.ArrivalTime is { Length: > 0 } t ? t : null,
                 c.Note is { } n ? (n.Length > 120 ? n[..120] : n) : existing.GetValueOrDefault(c.Id)?.Note)).ToList();
-            var output = await attendance.SaveAsync(dateText, edits, b.Str("reason"), userId, userName, role, ct);
+            var output = await attendance.SaveAsync(dateText, edits, request.Reason, userId, userName, role, ct);
             saved += output.Saved;
             corrected += output.Corrected;
         }

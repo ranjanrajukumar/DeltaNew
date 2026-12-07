@@ -5,6 +5,7 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Academics;
@@ -49,25 +50,25 @@ public sealed class CalendarService(ICalendarRepository calendar, IUnitOfWork un
             .ToList();
     }
 
-    public async Task<int> CreateAsync(Body body, CancellationToken ct = default)
+    public async Task<int> CreateAsync(CalendarEventRequestDto request, CancellationToken ct = default)
     {
         // endDate defaults to startDate; title and start date are required
-        if (body.IsBlankTrimmed("title") || !body.Truthy("startDate")) throw HttpException.BadRequest("Title and start date are required");
+        if (string.IsNullOrWhiteSpace(request.Title) || request.StartDate is null) throw HttpException.BadRequest("Title and start date are required");
         var e = new CalendarEvent();
-        CrudService.Apply(body, Fields, e);
-        if (!body.Truthy("endDate")) e.EndDate = e.StartDate;
+        CrudService.Apply(request, Fields, e);
+        if (request.EndDate is null) e.EndDate = e.StartDate;
         Check(e);
         calendar.Add(e);
         await unitOfWork.SaveChangesAsync(ct);
         return e.Id;
     }
 
-    public async Task UpdateAsync(int id, Body body, CancellationToken ct = default)
+    public async Task UpdateAsync(int id, CalendarEventRequestDto request, CancellationToken ct = default)
     {
         var e = await calendar.FindAsync(id, ct) ?? throw HttpException.NotFound("Event not found");
-        if (body.Has("type") && !EventTypes.Contains(body.Str("type") ?? ""))
+        if (request.Type is not null && !EventTypes.Contains(request.Type ?? ""))
             throw HttpException.BadRequest($"Type must be one of {string.Join(", ", EventTypes)}");
-        CrudService.Apply(body, Fields, e);
+        CrudService.Apply(request, Fields, e);
         Check(e);
         await unitOfWork.SaveChangesAsync(ct);
     }

@@ -8,8 +8,8 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Academics;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Academics;
+using SchoolERP.Contracts.DTOs.Common;
 
 namespace SchoolERP.API.Controllers;
 
@@ -23,13 +23,13 @@ public sealed class StudyMaterialsController(IStudyMaterialService materials) : 
         Ok(await materials.ListAsync(QueryValue.Id(classId), QueryValue.Id(subjectId), ct));
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] StudyMaterialRequestDto request, CancellationToken ct) =>
-        StatusCode(201, new { id = await materials.CreateAsync(RequestDtoMapper.ToBody(request), ct) });
+    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StudyMaterialRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await materials.CreateAsync(request.OrEmpty(), ct) });
 
     [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(int id, [FromBody] StudyMaterialRequestDto request, CancellationToken ct)
+    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StudyMaterialRequestDto? request, CancellationToken ct)
     {
-        await materials.UpdateAsync(id, RequestDtoMapper.ToBody(request), ct);
+        await materials.UpdateAsync(id, request.OrEmpty(), ct);
         return Ok(new { ok = true });
     }
 

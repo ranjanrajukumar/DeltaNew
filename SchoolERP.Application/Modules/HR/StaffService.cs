@@ -7,8 +7,10 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Application.Modules.Admissions;
 using SchoolERP.Application.Modules.Settings;
 using SchoolERP.Domain.Entities;
+using SchoolERP.Contracts.DTOs.HR;
 
 namespace SchoolERP.Application.Modules.HR;
 
@@ -70,41 +72,36 @@ public sealed partial class StaffService(IStaffRepository staffRepo, IPayslipRep
         return row;
     }
 
-    private static bool Blank(Body b, string key) => b.IsBlank(key);
+    /// <summary>A text field that was sent with something in it ('' and null count as blank).</summary>
+    private static string? Filled(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
-    private static bool ValidDate(string? text) =>
-        DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out _);
-
-    /// <summary>Problems with a staff payload; empty when valid (also used by the bulk staff import).</summary>
-    public static List<string> Problems(Body b, bool partial = false)
+    /// <summary>
+    /// Problems with a staff request; empty when valid. Dates and numbers are already typed by the binder, so only their
+    /// ranges are checked here.
+    /// </summary>
+    public static List<string> Problems(StaffRequestDto r, bool partial = false)
     {
         var errors = new List<string>();
-        foreach (var (key, label) in new[] { ("firstName", "First name"), ("lastName", "Last name") })
-            // String(null) is "null" in JavaScript, so only a sent text that trims to nothing counts as blank on an update
-            if ((!partial && Blank(b, key)) || (b.Has(key) && b.Raw(key) is not null && b.Trimmed(key) == ""))
+        foreach (var (value, label) in new[] { (r.FirstName, "First name"), (r.LastName, "Last name") })
+            // on an update only a sent name that trims to nothing counts as blank
+            if ((!partial && string.IsNullOrEmpty(value)) || (value is not null && value.Trim() == ""))
                 errors.Add($"{label} is required");
         foreach (var f in Details)
         {
-            if (Blank(b, f.Key)) continue;
-            var v = b.Str(f.Key) ?? "";
+            if (RequestValues.Of(r, f.Key) is not string { Length: > 0 } v) continue; // only the text details have a length or a list
             if (f.Max is { } max && v.Length > max) errors.Add($"{f.Label} must be {max} characters or fewer");
             if (f.OneOf is { } oneOf && !oneOf.Contains(v)) errors.Add($"{f.Label} is invalid");
         }
-        if (!Blank(b, "email") && !Email().IsMatch(b.Str("email")!)) errors.Add("Email is invalid");
-        foreach (var (key, label) in new[] { ("phone", "Phone"), ("emergencyPhone", "Emergency phone") })
-            if (!Blank(b, key) && !Phone().IsMatch(b.Str(key)!)) errors.Add($"{label} is invalid");
-        if (!Blank(b, "pincode") && !Pincode().IsMatch(b.Str("pincode")!)) errors.Add("PIN / postal code is invalid");
-        if (!Blank(b, "nationalId") && !NationalId().IsMatch(b.Str("nationalId")!))
+        if (Filled(r.Email) is { } email && !Email().IsMatch(email)) errors.Add("Email is invalid");
+        foreach (var (value, label) in new[] { (r.Phone, "Phone"), (r.EmergencyPhone, "Emergency phone") })
+            if (Filled(value) is { } phone && !Phone().IsMatch(phone)) errors.Add($"{label} is invalid");
+        if (Filled(r.Pincode) is { } pin && !Pincode().IsMatch(pin)) errors.Add("PIN / postal code is invalid");
+        if (Filled(r.NationalId) is { } nid && !NationalId().IsMatch(nid))
             errors.Add("Aadhaar / national ID must be 4 to 20 letters, digits or dashes");
-        if (!Blank(b, "bankAccountNo") && !BankAccount().IsMatch(b.Str("bankAccountNo")!)) errors.Add("Bank account number is invalid");
-        foreach (var (key, label) in new[] { ("dob", "Date of birth"), ("joinDate", "Joining date") })
-            if (!Blank(b, key) && !ValidDate(b.Str(key))) errors.Add($"{label} is invalid");
-        if (!Blank(b, "dob") && ValidDate(b.Str("dob")) && DateTime.Parse(b.Str("dob")!, CultureInfo.InvariantCulture) > DateTime.Now)
-            errors.Add("Date of birth cannot be in the future");
-        if (!Blank(b, "experienceYears") && !(b.Num("experienceYears") is { } y && y >= 0 && y <= 80))
-            errors.Add("Years of experience must be between 0 and 80");
-        if (!Blank(b, "status") && b.Str("status") is not ("active" or "inactive")) errors.Add("Status is invalid");
-        if (!Blank(b, "departmentId") && !(b.Num("departmentId") is { } d && d == Math.Floor(d))) errors.Add("Department is invalid");
+        if (Filled(r.BankAccountNo) is { } account && !BankAccount().IsMatch(account)) errors.Add("Bank account number is invalid");
+        if (r.Dob is { } dob && dob > Clock.Today()) errors.Add("Date of birth cannot be in the future");
+        if (r.ExperienceYears is { } y && !(y >= 0 && y <= 80)) errors.Add("Years of experience must be between 0 and 80");
+        if (Filled(r.Status) is { } status && status is not ("active" or "inactive")) errors.Add("Status is invalid");
         return errors;
     }
 
@@ -123,25 +120,25 @@ public sealed partial class StaffService(IStaffRepository staffRepo, IPayslipRep
         Shape(await staffRepo.GetWithDepartmentAsync(id, ct)
             ?? throw HttpException.NotFound("Staff member not found"), role);
 
-    public async Task<int> CreateAsync(Body body, CancellationToken ct = default)
+    public async Task<int> CreateAsync(StaffRequestDto request, CancellationToken ct = default)
     {
-        var errors = Problems(body);
+        var errors = Problems(request);
         if (errors.Count > 0) throw HttpException.BadRequest(errors[0]);
         var staff = new Staff();
-        CrudService.Apply(body, Writable, staff);
+        CrudService.Apply(request, Writable, staff);
         if (string.IsNullOrEmpty(staff.StaffNo)) staff.StaffNo = await NextStaffNoAsync(ct);
         staffRepo.Add(staff);
         await unitOfWork.SaveChangesAsync(ct);
         return staff.Id;
     }
 
-    public async Task UpdateAsync(int id, Body body, CancellationToken ct = default)
+    public async Task UpdateAsync(int id, StaffRequestDto request, CancellationToken ct = default)
     {
-        var errors = Problems(body, partial: true);
+        var errors = Problems(request, partial: true);
         if (errors.Count > 0) throw HttpException.BadRequest(errors[0]);
         var staff = await staffRepo.FindAsync(id, ct) ?? throw HttpException.NotFound("Staff member not found");
         var keep = staff.StaffNo;
-        CrudService.Apply(body, Writable, staff);
+        CrudService.Apply(request, Writable, staff);
         if (string.IsNullOrEmpty(staff.StaffNo)) staff.StaffNo = keep; // the number is never blanked
         await unitOfWork.SaveChangesAsync(ct);
     }

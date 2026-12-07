@@ -9,7 +9,7 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Files;
 using SchoolERP.Application.Modules.HR;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Common;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.API.Controllers;

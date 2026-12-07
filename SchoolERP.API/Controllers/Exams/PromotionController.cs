@@ -1,12 +1,10 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
 using SchoolERP.API.Filters;
 using SchoolERP.Application.Common.Exceptions;
-using SchoolERP.Application.Common.Helpers;
-using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Exams;
 
 namespace SchoolERP.API.Controllers;
 
@@ -25,6 +23,6 @@ public sealed class PromotionController(IPromotionService promotion) : Controlle
 
     /// <summary>{ fromClassId, toClassId?, studentIds?, onlyEligible?, allowCrossBoard? }</summary>
     [HttpPost]
-    public async Task<IActionResult> Promote([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        Ok(await promotion.PromoteAsync(json, ct));
+    public async Task<IActionResult> Promote([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StudentPromotionRequestDto? request, CancellationToken ct) =>
+        Ok(await promotion.PromoteAsync(request.OrEmpty(), ct));
 }

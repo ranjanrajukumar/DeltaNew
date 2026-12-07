@@ -5,6 +5,7 @@ using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Modules.Boards;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Exams;
 
 namespace SchoolERP.Application.Modules.Academics;
 
@@ -87,20 +88,19 @@ public sealed class PromotionService(
     /// Moves active students of fromClassId (or only the listed studentIds; with onlyEligible, only those eligible) to toClassId.
     /// With no toClassId they are marked inactive (graduated / left).
     /// </summary>
-    public async Task<object> PromoteAsync(JsonObject? json, CancellationToken ct = default)
+    public async Task<object> PromoteAsync(StudentPromotionRequestDto request, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        if (!b.Truthy("fromClassId")) throw HttpException.BadRequest("From class is required");
-        var from = b.Int("fromClassId");
-        int? to = b.Truthy("toClassId") ? b.Int("toClassId") : null;
-        if (b.Truthy("toClassId") && b.Num("toClassId") == b.Num("fromClassId")) throw HttpException.BadRequest("Choose a different target class");
-        if (from is null || !await promotion.ClassExistsAsync(from, ct)) throw HttpException.NotFound("From class not found");
-        if (b.Truthy("toClassId") && (to is null || !await promotion.ClassExistsAsync(to, ct))) throw HttpException.NotFound("Target class not found");
+        if (request.FromClassId is not { } fromId || fromId == 0) throw HttpException.BadRequest("From class is required");
+        int? from = fromId;
+        int? to = request.ToClassId is { } t && t != 0 ? t : null;
+        if (to is not null && to == from) throw HttpException.BadRequest("Choose a different target class");
+        if (!await promotion.ClassExistsAsync(from, ct)) throw HttpException.NotFound("From class not found");
+        if (to is not null && !await promotion.ClassExistsAsync(to, ct)) throw HttpException.NotFound("Target class not found");
 
-        await boards.AssertSameBoardAsync(from, to, json?["allowCrossBoard"] is JsonValue ac && ac.TryGetValue<bool>(out var cross) && cross, ct);
+        await boards.AssertSameBoardAsync(from, to, request.AllowCrossBoard == true, ct);
 
-        List<int>? only = json?["studentIds"] is JsonArray list ? list.Select(n => Body.AsNumber(n) is { } x ? (int)x : 0).ToList() : null;
-        if (json?["onlyEligible"] is JsonValue oe && oe.TryGetValue<bool>(out var onlyEligible) && onlyEligible)
+        List<int>? only = request.StudentIds;
+        if (request.OnlyEligible == true)
         {
             var ok = (await EligibilityAsync(from.Value, ct)).Rows.Where(r => r.Status == "eligible").Select(r => r.StudentId).ToList();
             only = only is null ? ok : only.Where(ok.Contains).ToList();

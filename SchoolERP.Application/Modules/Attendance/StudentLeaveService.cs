@@ -7,6 +7,7 @@ using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Modules.Leave;
 using SchoolERP.Application.Modules.Settings;
+using SchoolERP.Contracts.DTOs.Attendance;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Attendance;
@@ -90,15 +91,15 @@ public sealed class StudentLeaveService(
     }
 
     /// <summary>Staff record a request received by phone or letter; parents and students apply for themselves through the portal.</summary>
-    public async Task<int> ApplyAsync(Body body, int? requestedBy, string requestedByRole = "staff", CancellationToken ct = default)
+    public async Task<int> ApplyAsync(StudentLeaveRequestDto request, int? requestedBy, string requestedByRole = "staff", CancellationToken ct = default)
     {
-        var type = await leaveTypes.TypeForAsync(body.Int("leaveTypeId"), "student", ct);
-        var fromText = body.Str("fromDate");
-        var toText = body.Str("toDate");
-        if (!body.Truthy("fromDate") || !body.Truthy("toDate")) throw HttpException.BadRequest("From and to dates are required");
+        var type = await leaveTypes.TypeForAsync(request.LeaveTypeId, "student", ct);
+        var fromText = request.FromDate;
+        var toText = request.ToDate;
+        if (string.IsNullOrEmpty(fromText) || string.IsNullOrEmpty(toText)) throw HttpException.BadRequest("From and to dates are required");
         if (string.CompareOrdinal(toText, fromText) < 0) throw HttpException.BadRequest("The end date cannot be before the start date");
-        if (body.IsBlankTrimmed("reason")) throw HttpException.BadRequest("A reason is required");
-        var span = LeaveTypesService.LeaveSpan(body.Str("dayPart"), body.Str("fromTime"), body.Str("toTime"), fromText, toText);
+        if (string.IsNullOrWhiteSpace(request.Reason)) throw HttpException.BadRequest("A reason is required");
+        var span = LeaveTypesService.LeaveSpan(request.DayPart, request.FromTime, request.ToTime, fromText, toText);
         var maxDays = await settings.GetNumberAsync("leave.studentMaxDays", ct);
         if ((double)span.Days > maxDays)
             throw HttpException.BadRequest($"Leave cannot be longer than {maxDays} days; speak to the school office");
@@ -106,7 +107,7 @@ public sealed class StudentLeaveService(
         if (span.ToDate < Clock.Today() && requestedByRole != "staff")
             throw HttpException.BadRequest("Leave cannot be applied for dates that are already over");
 
-        var studentId = body.Int("studentId");
+        var studentId = request.StudentId;
         var student = studentId is null ? null
             : await studentLeaves.StudentWithClassAsync(studentId.Value, ct);
         if (student is null) throw HttpException.NotFound("Student not found");
@@ -130,7 +131,7 @@ public sealed class StudentLeaveService(
             DayPart = span.DayPart,
             FromTime = span.FromTime,
             ToTime = span.ToTime,
-            Reason = body.Trimmed("reason"),
+            Reason = request.Reason!.Trim(),
             RequestedBy = requestedBy,
             RequestedByRole = requestedByRole,
         };

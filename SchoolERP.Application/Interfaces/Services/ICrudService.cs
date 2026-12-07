@@ -14,5 +14,9 @@ public interface ICrudService<T> where T : class
 
     Task<bool> UpdateAsync(int id, Body body, IReadOnlyList<string> fields, CancellationToken ct = default);
 
+    Task<int> CreateAsync(object request, IReadOnlyList<string> fields, CancellationToken ct = default);
+
+    Task<bool> UpdateAsync(int id, object request, IReadOnlyList<string> fields, CancellationToken ct = default);
+
     Task DeleteAsync(int id, CancellationToken ct = default);
 }

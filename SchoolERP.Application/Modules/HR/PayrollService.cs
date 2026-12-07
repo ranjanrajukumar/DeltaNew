@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using SchoolERP.Application.Interfaces;
@@ -6,6 +7,7 @@ using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
+using SchoolERP.Contracts.DTOs.HR;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.HR;
@@ -31,15 +33,23 @@ public sealed partial class PayrollService(IStaffRepository staffRepo, IStaffSal
         }).ToList();
 
     /// <summary>{ basic, allowances = 0, deductions = 0 }</summary>
-    public async Task SaveSalaryAsync(int staffId, Body b, CancellationToken ct = default)
+    public async Task SaveSalaryAsync(int staffId, SalaryRequestDto request, CancellationToken ct = default)
     {
-        if (!b.Has("basic") || (b.Raw("basic") is JsonValue v && v.TryGetValue<string>(out var s) && s == ""))
+        if (request.Basic is null || request.Basic == "")
             throw HttpException.BadRequest("Basic salary is required");
-        decimal Money(string key, decimal fallback) =>
-            !b.Has(key) ? fallback : (decimal?)JsValue.ConvertTo(b.Raw(key), typeof(decimal?)) ?? throw HttpException.BadRequest("Invalid value in the request");
-        var basic = Money("basic", 0);
-        var allowances = Money("allowances", 0);
-        var deductions = Money("deductions", 0);
+        // a field left out takes the fallback; one sent as null, blank or not a number is a 400, as Number() into MySQL was
+        decimal Money(string name, string? value, decimal fallback)
+        {
+            if (value is null) return fallback;
+            var text = value?.Trim();
+            if (string.IsNullOrEmpty(text) || !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var n))
+                throw HttpException.BadRequest("Invalid value in the request");
+            try { return Convert.ToDecimal(n, CultureInfo.InvariantCulture); }
+            catch (OverflowException) { throw HttpException.BadRequest("Invalid value in the request"); }
+        }
+        var basic = Money(nameof(request.Basic), request.Basic, 0);
+        var allowances = Money(nameof(request.Allowances), request.Allowances, 0);
+        var deductions = Money(nameof(request.Deductions), request.Deductions, 0);
         if (Cents(deductions) > Cents(basic) + Cents(allowances)) throw HttpException.BadRequest("Deductions exceed the gross salary");
         if (!await staffRepo.ExistsAsync(staffId, ct)) throw HttpException.NotFound("Staff not found");
         var row = await salaries.FindByStaffAsync(staffId, ct);

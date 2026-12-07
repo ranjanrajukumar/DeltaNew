@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
@@ -10,6 +9,7 @@ using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Modules.Attendance;
 using SchoolERP.Application.Modules.Leave;
 using SchoolERP.Application.Modules.Messaging;
+using SchoolERP.Contracts.DTOs.Attendance;
 
 namespace SchoolERP.API.Controllers;
 
@@ -43,8 +43,8 @@ public sealed class AttendanceController(IAttendanceService attendance, IMonthly
     /// <summary>{ month, changes: [{ id, date, status }], reason? }: saves edits made on the monthly register.</summary>
     [HttpPost("monthly")]
     [RequireRole("admin", "teacher")]
-    public async Task<IActionResult> SaveMonthly([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        Ok(await monthly.SaveStudentMonthlyAsync(json, user.Id, user.Name, user.Role, ct));
+    public async Task<IActionResult> SaveMonthly([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] MonthlyAttendanceRequestDto? request, CancellationToken ct) =>
+        Ok(await monthly.SaveStudentMonthlyAsync(request.OrEmpty(), user.Id, user.Name, user.Role, ct));
 
     /// <summary>?studentId=&amp;from=&amp;to= : marks changed after they were first saved.</summary>
     [HttpGet("corrections")]
@@ -54,11 +54,10 @@ public sealed class AttendanceController(IAttendanceService attendance, IMonthly
 
     /// <summary>{ date, records: [{ studentId, status, arrivalTime?, note? }], reason? }</summary>
     [HttpPost]
-    public async Task<IActionResult> Save([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> Save([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AttendanceSaveRequestDto? request, CancellationToken ct)
     {
-        var b = new Body(json);
-        if (!b.Truthy("date")) return BadRequest(new { error = "date is required" });
-        var (saved, corrected) = await attendance.SaveAsync(b.Str("date"), json?["records"] ?? new JsonArray(), b.Str("reason"), user.Id, user.Name, user.Role, ct);
+        if (request is null || string.IsNullOrEmpty(request.Date)) return BadRequest(new { error = "date is required" });
+        var (saved, corrected) = await attendance.SaveAsync(request, user.Id, user.Name, user.Role, ct);
         return Ok(new { ok = true, saved, corrected });
     }
 }

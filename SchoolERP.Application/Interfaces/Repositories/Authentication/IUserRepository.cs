@@ -8,6 +8,9 @@ public interface IUserRepository : IRepository<User>
     /// <summary>The user with this email, read-only; null when none.</summary>
     Task<User?> GetByEmailAsync(string email, CancellationToken ct = default);
 
+    /// <summary>Whether a live login already uses this email.</summary>
+    Task<bool> EmailTakenAsync(string email, CancellationToken ct = default);
+
     /// <summary>The login user of the student with this admission number, read-only; null when none.</summary>
     Task<User?> GetByAdmissionNoAsync(string admissionNo, CancellationToken ct = default);
 

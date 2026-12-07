@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
-using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Files;
 using SchoolERP.Application.Modules.HR;
+using SchoolERP.Contracts.DTOs.HR;
 
 namespace SchoolERP.Application.Interfaces.Services;
 
@@ -10,7 +10,7 @@ public interface IPayrollService
 {
     Task<List<object>> SalariesAsync(CancellationToken ct = default);
 
-    Task SaveSalaryAsync(int staffId, Body b, CancellationToken ct = default);
+    Task SaveSalaryAsync(int staffId, SalaryRequestDto request, CancellationToken ct = default);
 
     Task<List<JsonObject>> PayslipsAsync(string? month, CancellationToken ct = default);
 

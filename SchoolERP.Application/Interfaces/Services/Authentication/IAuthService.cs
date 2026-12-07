@@ -22,5 +22,5 @@ public interface IAuthService
     /// <summary>The signed-in user's current access.</summary>
     Task<object> MeAsync(CancellationToken ct = default);
 
-    Task ChangePasswordAsync(string? currentPassword, JsonNode? newPassword, CancellationToken ct = default);
+    Task ChangePasswordAsync(string? currentPassword, string? newPassword, CancellationToken ct = default);
 }

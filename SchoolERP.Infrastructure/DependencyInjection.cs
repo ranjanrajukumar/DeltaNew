@@ -54,6 +54,16 @@ public static class DependencyInjection
         services.AddAttendanceRepositories();
         services.AddExamsRepositories();
         services.AddHrRepositories();
+        services.AddFeesRepositories();
+        services.AddAdmissionsRepositories();
+        services.AddLibraryRepositories();
+        services.AddTransportRepositories();
+        services.AddHostelRepositories();
+        services.AddPortalRepositories();
+        services.AddActivitiesRepositories();
+        services.AddCommunicationRepositories();
+        services.AddDocumentsRepositories();
+        services.AddLmsRepositories();
 
         // ---------------------- Seeding ----------------------
         services.Configure<SeedOptions>(configuration.GetSection(SeedOptions.Section));

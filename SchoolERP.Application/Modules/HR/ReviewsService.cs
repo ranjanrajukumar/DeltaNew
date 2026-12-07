@@ -7,6 +7,8 @@ using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Domain.Entities;
 
+using SchoolERP.Contracts.DTOs.HR;
+
 namespace SchoolERP.Application.Modules.HR;
 
 /// <summary>Staff performance reviews (the Node app's hr/reviews.service.js). Admin only; a final review cannot change.</summary>
@@ -29,34 +31,36 @@ public sealed class ReviewsService(IPerformanceReviewRepository reviews, IStaffR
         (await reviews.ListWithStaffAsync(staffId, ct))
         .Select(Shape).ToList();
 
-    private static void CheckRatings(Body b)
+    private static double?[] RatingsOf(PerformanceReviewRequestDto r) => [r.Work, r.Punctuality, r.Teamwork, r.Initiative];
+
+    private static void CheckRatings(PerformanceReviewRequestDto r)
     {
-        foreach (var k in Ratings)
-            if (b.Has(k) && !(b.IsBlank(k) is false && b.Num(k) is { } n && n == Math.Floor(n) && n >= 1 && n <= 5))
+        foreach (var rating in RatingsOf(r))
+            if (rating is { } n && !(n == Math.Floor(n) && n >= 1 && n <= 5))
                 throw HttpException.BadRequest("Ratings must be whole numbers from 1 to 5");
     }
 
-    public async Task<int> CreateAsync(Body b, CancellationToken ct = default)
+    public async Task<int> CreateAsync(PerformanceReviewRequestDto request, CancellationToken ct = default)
     {
-        CheckRatings(b);
-        var staffId = b.Truthy("staffId") ? b.Int("staffId") : null;
+        CheckRatings(request);
+        var staffId = request.StaffId is 0 ? null : request.StaffId;
         if (staffId is null || !await staffRepo.ExistsAsync(staffId.Value, ct)) throw HttpException.BadRequest("Choose a staff member");
-        if (b.IsBlankTrimmed("period")) throw HttpException.BadRequest("Review period is required");
-        if (!b.Truthy("reviewDate")) throw HttpException.BadRequest("Review date is required");
-        if (Ratings.Any(k => !b.Has(k))) throw HttpException.BadRequest("Every rating is required");
+        if (string.IsNullOrWhiteSpace(request.Period)) throw HttpException.BadRequest("Review period is required");
+        if (request.ReviewDate is null) throw HttpException.BadRequest("Review date is required");
+        if (RatingsOf(request).Any(r => r is null)) throw HttpException.BadRequest("Every rating is required");
         var review = new PerformanceReview();
-        CrudService.Apply(b, Fields, review);
+        CrudService.Apply(request, Fields, review);
         reviews.Add(review);
         await unitOfWork.SaveChangesAsync(ct);
         return review.Id;
     }
 
-    public async Task UpdateAsync(int id, Body b, CancellationToken ct = default)
+    public async Task UpdateAsync(int id, PerformanceReviewRequestDto request, CancellationToken ct = default)
     {
         var review = await reviews.FindAsync(id, ct) ?? throw HttpException.NotFound("Review not found");
         if (review.Status == "final") throw HttpException.Conflict("A finalised review cannot be changed");
-        CheckRatings(b);
-        CrudService.Apply(b, Fields.Where(f => f != "staffId").ToArray(), review); // the reviewed person is fixed once the review exists
+        CheckRatings(request);
+        CrudService.Apply(request, Fields.Where(f => f != "staffId").ToArray(), review); // the reviewed person is fixed once the review exists
         await unitOfWork.SaveChangesAsync(ct);
     }
 

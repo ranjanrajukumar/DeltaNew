@@ -8,6 +8,7 @@ using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Application.Modules.Boards;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Exams;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Exams;
@@ -47,20 +48,20 @@ public sealed class ExamsService(
         }).ToList();
     }
 
-    public async Task<int> CreateAsync(Body body, CancellationToken ct = default)
+    public async Task<int> CreateAsync(ExamRequestDto request, CancellationToken ct = default)
     {
-        if (body.IsBlankTrimmed("name") || !body.Truthy("classId")) throw HttpException.BadRequest("Name and class are required");
+        if (string.IsNullOrWhiteSpace(request.Name) || request.ClassId is null or 0) throw HttpException.BadRequest("Name and class are required");
         var exam = new Exam();
-        CrudService.Apply(body, Fields, exam);
+        CrudService.Apply(request, Fields, exam);
         examRepo.Add(exam);
         await unitOfWork.SaveChangesAsync(ct);
         return exam.Id;
     }
 
-    public async Task UpdateAsync(int id, Body body, CancellationToken ct = default)
+    public async Task UpdateAsync(int id, ExamRequestDto request, CancellationToken ct = default)
     {
         var exam = await examRepo.FindAsync(id, ct) ?? throw HttpException.NotFound("Exam not found");
-        CrudService.Apply(body, Fields, exam);
+        CrudService.Apply(request, Fields, exam);
         await unitOfWork.SaveChangesAsync(ct);
     }
 
@@ -141,17 +142,19 @@ public sealed class ExamsService(
         };
     }
 
+    /// <summary>A mark value that is missing, null or '' (it clears the entry).</summary>
+    private static bool IsBlank(string? v) => string.IsNullOrEmpty(v);
+
     /// <summary>
     /// Saves marks atomically. A blank mark clears the entry; anything else must be a number between 0 and the exam's
     /// maximum (or each part's maximum for theory + practical). The whole batch is rejected if any row is invalid.
     /// </summary>
-    public async Task<int> SaveMarksAsync(int examId, JsonNode? recordsNode, int userId, string? role, CancellationToken ct = default)
+    public async Task<int> SaveMarksAsync(int examId, ExamMarksRequestDto request, int userId, string? role, CancellationToken ct = default)
     {
         var exam = await LoadAsync(examId, ct);
-        var records = recordsNode is null ? [] : recordsNode as JsonArray ?? throw HttpException.BadRequest("records must be a list");
-        var rows = records.Select(n => new Body(n as JsonObject)).ToList();
+        var rows = (request.Records ?? []).Select(r => r ?? new ExamMarkItemDto()).ToList();
         var editable = await EditableSubjectIdsAsync(userId, role, exam, ct);
-        if (editable is not null && rows.Any(r => r.Num("subjectId") is not { } sid || !editable.Contains((int)sid)))
+        if (editable is not null && rows.Any(r => r.SubjectId is not { } sid || !editable.Contains(sid)))
             throw HttpException.Forbidden(editable.Count > 0
                 ? "You can only enter marks for the subjects assigned to you in this class"
                 : "You have no subjects assigned in this class. An admin must assign you in Class subjects, and your login email must match your staff profile email.");
@@ -163,13 +166,13 @@ public sealed class ExamsService(
         var clean = new List<(int StudentId, int SubjectId, decimal? Marks, decimal? Practical)>();
         foreach (var r in rows)
         {
-            if (!r.Truthy("studentId") || !r.Truthy("subjectId")) throw HttpException.BadRequest("Each mark needs a student and a subject");
-            var studentId = r.Num("studentId") is { } sn && sn == Math.Floor(sn) ? (int)sn : -1;
-            var subjectId = r.Num("subjectId") is { } bn && bn == Math.Floor(bn) ? (int)bn : -1;
+            if (r.StudentId is not { } studentId || studentId == 0 || r.SubjectId is not { } subjectId || subjectId == 0)
+                throw HttpException.BadRequest("Each mark needs a student and a subject");
             if (!inClass.Contains(studentId)) throw HttpException.BadRequest("Every student must belong to the exam class");
             if (!subjectById.TryGetValue(subjectId, out var sub)) throw HttpException.BadRequest("Every subject must be one the exam class studies");
             var split = SubjectMapService.SplitOf(sub.Component, sub.PracticalShare, exam.MaxMarks);
-            var twoParts = r.Has("theory") || r.Has("practical");
+            // a theory or practical sent at all (a null sent reads as '') makes it a two-part mark
+            var twoParts = r.Theory is not null || r.Practical is not null;
             if (twoParts && split is null)
                 throw HttpException.BadRequest($"{sub.Name} is marked as one total: send marks, not theory and practical");
             decimal? total;
@@ -177,19 +180,19 @@ public sealed class ExamsService(
             if (twoParts)
             {
                 // theory + practical: each part is checked against its own maximum and the subject total is their sum
-                foreach (var (name, key, max) in new[] { ("theory", "theory", split!.Value.Theory), ("practical", "practical", split.Value.Practical) })
+                foreach (var (name, value, max) in new[] { ("theory", r.Theory, split!.Value.Theory), ("practical", r.Practical, split.Value.Practical) })
                 {
-                    if (r.IsBlank(key)) continue;
+                    if (IsBlank(value)) continue;
                     if (max == 0) throw HttpException.BadRequest($"{sub.Name} has no {name} marks");
-                    if (r.Num(key) is not { } v || v < 0 || v > max) throw HttpException.BadRequest($"{sub.Name}: {name} marks must be between 0 and {max}");
+                    if (Body.AsNumber(value) is not { } v || v < 0 || v > max) throw HttpException.BadRequest($"{sub.Name}: {name} marks must be between 0 and {max}");
                 }
-                var both = !r.IsBlank("theory") && !r.IsBlank("practical");
-                var only = split!.Value.Theory == 0 ? !r.IsBlank("practical") : split.Value.Practical == 0 && !r.IsBlank("theory");
-                if (r.IsBlank("theory") && r.IsBlank("practical")) total = null;
+                var both = !IsBlank(r.Theory) && !IsBlank(r.Practical);
+                var only = split!.Value.Theory == 0 ? !IsBlank(r.Practical) : split.Value.Practical == 0 && !IsBlank(r.Theory);
+                if (IsBlank(r.Theory) && IsBlank(r.Practical)) total = null;
                 else if (both || only)
                 {
-                    var theory = (decimal)(r.Num("theory") ?? 0);
-                    var practical = (decimal)(r.Num("practical") ?? 0);
+                    var theory = (decimal)(Body.AsNumber(r.Theory) ?? 0);
+                    var practical = (decimal)(Body.AsNumber(r.Practical) ?? 0);
                     total = theory + practical;
                     practicalMarks = practical;
                 }
@@ -197,8 +200,8 @@ public sealed class ExamsService(
             }
             else
             {
-                var blank = r.IsBlank("marks");
-                var value = r.Num("marks");
+                var blank = IsBlank(r.Marks);
+                var value = Body.AsNumber(r.Marks);
                 if (!blank && (value is not { } v || v < 0 || v > exam.MaxMarks)) throw HttpException.BadRequest($"Marks must be between 0 and {exam.MaxMarks}");
                 total = blank ? null : (decimal)value!.Value;
             }

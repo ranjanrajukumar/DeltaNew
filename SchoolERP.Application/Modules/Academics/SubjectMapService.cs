@@ -1,5 +1,5 @@
 using SchoolERP.Application.Common.Exceptions;
-using SchoolERP.Application.Common.Helpers;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
@@ -93,44 +93,46 @@ public sealed class SubjectMapService(
     /// Checks a subject-map row sent by the form and copies the clean fields onto <paramref name="row"/>
     /// (the Node app's cleanClassSubject). A new row needs a class and a subject.
     /// </summary>
-    public static void ApplyClassSubject(Body body, ClassSubject row, bool partial = false)
+    public static void ApplyClassSubject(ClassSubjectRequestDto request, ClassSubject row, bool partial = false)
     {
-        int? classId = body.Has("classId") ? body.Id("classId") : null;
-        int? subjectId = body.Has("subjectId") ? body.Id("subjectId") : null;
+        var sentClass = request.ClassId is not null;
+        var sentSubject = request.SubjectId is not null;
+        int? classId = sentClass && request.ClassId is { } c && c != 0 ? c : null;
+        int? subjectId = sentSubject && request.SubjectId is { } sid && sid != 0 ? sid : null;
         if (!partial && (classId is null || subjectId is null)) throw HttpException.BadRequest("Class and subject are required");
-        if (body.Has("classId")) row.ClassId = classId ?? throw HttpException.BadRequest("Invalid value in the request");
-        if (body.Has("subjectId")) row.SubjectId = subjectId ?? throw HttpException.BadRequest("Invalid value in the request");
-        if (body.Has("staffId")) row.StaffId = body.IsBlank("staffId") ? null : body.Int("staffId") ?? throw HttpException.BadRequest("Invalid value in the request");
+        if (sentClass) row.ClassId = classId ?? throw HttpException.BadRequest("Invalid value in the request");
+        if (sentSubject) row.SubjectId = subjectId ?? throw HttpException.BadRequest("Invalid value in the request");
+        if (request.StaffId is not null) row.StaffId = request.StaffId;
 
         string? component = null;
-        if (body.Has("component"))
+        if (request.Component is not null)
         {
-            component = body.Str("component");
+            component = request.Component;
             if (component is null || !Components.Contains(component))
                 throw HttpException.BadRequest("A subject is taught as theory, practical or theory + practical");
             row.Component = component;
         }
-        bool? isElective = body.Has("isElective") ? body.IsTrue("isElective") : null;
+        bool? isElective = request.IsElective is not null ? request.IsElective == true : null;
         if (isElective is { } e) row.IsElective = e;
         string? group = null;
-        if (body.Has("electiveGroup"))
+        if (request.ElectiveGroup is not null)
         {
-            group = body.Trimmed("electiveGroup");
+            group = (request.ElectiveGroup ?? "").Trim();
             if (group.Length > 50) throw HttpException.BadRequest("The elective group name must be 50 characters or fewer");
             group = group == "" ? null : group;
             row.ElectiveGroup = group;
         }
-        if (body.Has("periodsPerWeek"))
+        if (request.PeriodsPerWeek is not null)
         {
-            if (body.IsBlank("periodsPerWeek")) row.PeriodsPerWeek = null;
-            else if (body.Num("periodsPerWeek") is not { } p || p != Math.Floor(p) || p < 0 || p > 30)
+            if (request.PeriodsPerWeek is not { } p) row.PeriodsPerWeek = null;
+            else if (p < 0 || p > 30)
                 throw HttpException.BadRequest("Periods per week must be a whole number from 0 to 30");
-            else row.PeriodsPerWeek = (int)p;
+            else row.PeriodsPerWeek = p;
         }
-        if (body.Has("practicalShare"))
+        if (request.PracticalShare is not null)
         {
-            if (body.IsBlank("practicalShare")) row.PracticalShare = null;
-            else if (body.Num("practicalShare") is not { } s || s != Math.Floor(s) || s < 1 || s > 99)
+            if (request.PracticalShare is not { } s) row.PracticalShare = null;
+            else if (s != Math.Floor(s) || s < 1 || s > 99)
                 throw HttpException.BadRequest("The practical share is a whole percent from 1 to 99");
             else row.PracticalShare = (int)s;
         }

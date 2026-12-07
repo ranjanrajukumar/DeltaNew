@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
@@ -10,6 +9,7 @@ using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Modules.Attendance;
 using SchoolERP.Application.Modules.Leave;
 using SchoolERP.Application.Modules.Messaging;
+using SchoolERP.Contracts.DTOs.Attendance;
 
 namespace SchoolERP.API.Controllers;
 
@@ -41,17 +41,16 @@ public sealed class AbsenceAlertsController(IAttendanceExtrasService extras, IMe
 
     /// <summary>{ studentId, date }: texts the guardian; only a delivered SMS is logged as "informed".</summary>
     [HttpPost("send")]
-    public async Task<IActionResult> Send([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> Send([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AbsenceAlertRequestDto? request, CancellationToken ct)
     {
-        var b = new Body(json);
-        var date = b.Truthy("date") ? b.Date("date") ?? throw HttpException.BadRequest("Invalid value in the request") : (DateOnly?)null;
-        var studentId = b.Int("studentId") ?? throw HttpException.BadRequest("That student is not marked absent on this date");
+        var date = request?.Date;
+        var studentId = request?.StudentId ?? throw HttpException.BadRequest("That student is not marked absent on this date");
         var message = await messaging.SendAbsenceAlertAsync(studentId, date, new MessagingService.Sender(user.Id, user.Name), ct: ct);
         return StatusCode(201, MessagingService.Shape(message));
     }
 
     /// <summary>{ studentId, date, method, note? }: logs that the guardian was told.</summary>
     [HttpPost]
-    public async Task<IActionResult> Log([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        StatusCode(201, new { id = await extras.LogAlertAsync(json, user.Id, user.Name, ct) });
+    public async Task<IActionResult> Log([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AbsenceAlertRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await extras.LogAlertAsync(request.OrEmpty(), user.Id, user.Name, ct) });
 }

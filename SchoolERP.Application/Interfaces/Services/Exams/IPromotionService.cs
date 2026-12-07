@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SchoolERP.Application.Common.Helpers;
+using SchoolERP.Contracts.DTOs.Exams;
 using SchoolERP.Application.Modules.Exams;
 using SchoolERP.Domain.Entities;
 
@@ -12,5 +12,5 @@ public interface IPromotionService
 
     Task<object> EligibilityJsonAsync(int classId, CancellationToken ct = default);
 
-    Task<object> PromoteAsync(JsonObject? json, CancellationToken ct = default);
+    Task<object> PromoteAsync(StudentPromotionRequestDto request, CancellationToken ct = default);
 }

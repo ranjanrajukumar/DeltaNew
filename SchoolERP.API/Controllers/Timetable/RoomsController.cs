@@ -7,7 +7,7 @@ using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Common;
 
 namespace SchoolERP.API.Controllers;
 

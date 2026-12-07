@@ -1,4 +1,4 @@
-using SchoolERP.Application.Common.Helpers;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
 
@@ -11,10 +11,10 @@ public interface IClassService
 
     Task<SchoolClass?> GetAsync(int id, CancellationToken ct = default);
 
-    Task<int> CreateAsync(Body body, CancellationToken ct = default);
+    Task<int> CreateAsync(ClassRequestDto request, CancellationToken ct = default);
 
     /// <summary>False when the class does not exist.</summary>
-    Task<bool> UpdateAsync(int id, Body body, CancellationToken ct = default);
+    Task<bool> UpdateAsync(int id, ClassRequestDto request, CancellationToken ct = default);
 
     Task<ClassDeleteResult> DeleteAsync(int id, CancellationToken ct = default);
 

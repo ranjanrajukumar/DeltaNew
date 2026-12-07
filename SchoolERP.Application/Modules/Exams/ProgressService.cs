@@ -5,6 +5,7 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Exams;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Exams;
@@ -18,12 +19,12 @@ public sealed class ProgressService(
 
     public Task<List<CoScholasticArea>> ListAreasAsync(CancellationToken ct = default) => coScholastic.ListAreasAsync(ct);
 
-    public async Task<int> CreateAreaAsync(Body b, CancellationToken ct = default)
+    public async Task<int> CreateAreaAsync(ProgressAreaRequestDto request, CancellationToken ct = default)
     {
-        var name = b.Trimmed("name");
+        var name = (request.Name ?? "").Trim();
         if (name == "") throw HttpException.BadRequest("Area name is required");
         if (await coScholastic.NameExistsAsync(name, ct)) throw HttpException.Conflict("That area already exists");
-        var area = new CoScholasticArea { Name = name, Category = b.Trimmed("category") is { Length: > 0 } c ? c : "Skills" };
+        var area = new CoScholasticArea { Name = name, Category = (request.Category ?? "").Trim() is { Length: > 0 } c ? c : "Skills" };
         coScholastic.Add(area);
         await unitOfWork.SaveChangesAsync(ct);
         return area.Id;
@@ -68,26 +69,26 @@ public sealed class ProgressService(
     }
 
     /// <summary>records: [{ studentId, areaId, grade, remark? }]. A blank grade clears that cell. Returns how many were sent.</summary>
-    public async Task<int> SaveGradesAsync(int groupId, JsonNode? recordsNode, CancellationToken ct = default)
+    public async Task<int> SaveGradesAsync(int groupId, ProgressGradesRequestDto request, CancellationToken ct = default)
     {
         var group = await LoadGroupAsync(groupId, ct);
         var members = (await examRepo.StudentIdsInClassAsync(group.ClassId, ct)).ToHashSet();
         var areaIds = (await coScholastic.AreaIdsAsync(ct)).ToHashSet();
-        var records = (recordsNode as JsonArray ?? []).Select(n => new Body(n as JsonObject)).ToList();
+        var records = (request.Records ?? []).Select(r => r ?? new ProgressGradeItemDto(null, null, null, null)).ToList();
         foreach (var r in records)
         {
-            if (r.Int("studentId") is not { } sid || !members.Contains(sid)) throw HttpException.BadRequest("Every student must belong to the group's class");
-            if (r.Int("areaId") is not { } aid || !areaIds.Contains(aid)) throw HttpException.BadRequest("Unknown co-scholastic area");
-            if (r.Truthy("grade") && !Grades.Contains(r.Str("grade"))) throw HttpException.BadRequest($"Grade must be one of {string.Join(", ", Grades)}");
-            if (r.Truthy("remark") && (r.Str("remark") ?? "").Length > 200) throw HttpException.BadRequest("A remark can be at most 200 characters");
+            if (r.StudentId is not { } sid || !members.Contains(sid)) throw HttpException.BadRequest("Every student must belong to the group's class");
+            if (r.AreaId is not { } aid || !areaIds.Contains(aid)) throw HttpException.BadRequest("Unknown co-scholastic area");
+            if (!string.IsNullOrEmpty(r.Grade) && !Grades.Contains(r.Grade)) throw HttpException.BadRequest($"Grade must be one of {string.Join(", ", Grades)}");
+            if (!string.IsNullOrEmpty(r.Remark) && r.Remark.Length > 200) throw HttpException.BadRequest("A remark can be at most 200 characters");
         }
         await unitOfWork.InTransactionAsync(async () =>
         {
             foreach (var r in records)
             {
-                int studentId = r.Int("studentId")!.Value, areaId = r.Int("areaId")!.Value;
+                int studentId = r.StudentId!.Value, areaId = r.AreaId!.Value;
                 var row = await coScholastic.FindGradeAsync(studentId, areaId, group.Id, ct);
-                if (!r.Truthy("grade"))
+                if (string.IsNullOrEmpty(r.Grade))
                 {
                     if (row is not null) coScholastic.RemoveGrade(row);
                 }
@@ -98,8 +99,8 @@ public sealed class ProgressService(
                         row = new CoScholasticGrade { StudentId = studentId, AreaId = areaId, ExamGroupId = group.Id };
                         coScholastic.AddGrade(row);
                     }
-                    row.Grade = r.Str("grade")!;
-                    row.Remark = string.IsNullOrWhiteSpace(r.Str("remark")) ? null : r.Str("remark")!.Trim();
+                    row.Grade = r.Grade;
+                    row.Remark = string.IsNullOrWhiteSpace(r.Remark) ? null : r.Remark.Trim();
                 }
                 await unitOfWork.SaveChangesAsync(ct);
             }

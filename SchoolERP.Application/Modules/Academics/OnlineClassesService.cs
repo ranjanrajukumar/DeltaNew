@@ -6,6 +6,7 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Domain.Entities;
 using SchoolERP.Application.Interfaces.Services;
 
@@ -17,8 +18,6 @@ namespace SchoolERP.Application.Modules.Academics;
 /// </summary>
 public sealed partial class OnlineClassesService(IOnlineClassRepository onlineClasses, IUnitOfWork unitOfWork, ICurrentUser user) : IOnlineClassService
 {
-    private static readonly string[] Fields = ["title", "classId", "subjectId", "classDate", "startTime", "endTime", "link", "teacherName", "notes"];
-
     public static JsonObject Shape(OnlineClass c) => new()
     {
         ["id"] = c.Id,
@@ -41,61 +40,64 @@ public sealed partial class OnlineClassesService(IOnlineClassRepository onlineCl
         return (await onlineClasses.ListAsync(classId, when, Clock.Today(), ct)).Select(Shape).ToList();
     }
 
+    /// <summary>Trimmed text; blank is null.</summary>
+    private static string? Text(string? value) => value?.Trim() is { Length: > 0 } t ? t : null;
+
     /// <summary>
     /// The Node app's clean(): text is trimmed and blank text is null; then title, class, date, start time and link are
-    /// required and checked. Returns the clean values as a body to copy onto the row.
+    /// required and checked. Copies the clean values onto the row.
     /// </summary>
-    private async Task<Body> CleanAsync(JsonObject input, CancellationToken ct)
+    private async Task CleanIntoAsync(OnlineClassRequestDto r, OnlineClass row, CancellationToken ct)
     {
-        var d = new JsonObject();
-        foreach (var f in Fields)
-        {
-            if (!input.TryGetPropertyValue(f, out var v)) continue;
-            var text = (Body.AsString(v) ?? "").Trim();
-            d[f] = text == "" ? null : v is JsonValue jv && jv.TryGetValue<string>(out var s) ? s.Trim() : v?.DeepClone();
-        }
-        var b = new Body(d);
-        var title = b.Str("title");
-        if (string.IsNullOrEmpty(title)) throw HttpException.BadRequest("Title is required");
+        var title = Text(r.Title);
+        if (title is null) throw HttpException.BadRequest("Title is required");
         if (title.Length > 160) throw HttpException.BadRequest("Title must be 160 characters or fewer");
-        if (b.Id("classId") is not { } classId || !await onlineClasses.ClassExistsAsync(classId, ct))
+        if (r.ClassId is not { } classId || classId == 0 || !await onlineClasses.ClassExistsAsync(classId, ct))
             throw HttpException.BadRequest("Choose the class this is for");
-        if (b.Truthy("subjectId") && (b.Int("subjectId") is not { } subjectId || !await onlineClasses.SubjectExistsAsync(subjectId, ct)))
+        if (r.SubjectId is { } subjectId && subjectId != 0 && !await onlineClasses.SubjectExistsAsync(subjectId, ct))
             throw HttpException.BadRequest("That subject does not exist");
-        var date = b.Str("classDate");
-        if (date is null || !IsoDate().IsMatch(date) || Body.AsDate(d["classDate"]) is null) throw HttpException.BadRequest("Date is required");
-        var start = b.Str("startTime");
+        if (r.ClassDate is not { } date) throw HttpException.BadRequest("Date is required");
+        var start = Text(r.StartTime);
         if (start is null || !Time().IsMatch(start)) throw HttpException.BadRequest("Start time must look like 14:30");
-        var end = b.Str("endTime");
+        var end = Text(r.EndTime);
         if (end is not null && (!Time().IsMatch(end) || string.CompareOrdinal(end, start) <= 0))
             throw HttpException.BadRequest("End time must look like 15:15 and be after the start time");
-        var link = b.Str("link");
+        var link = Text(r.Link);
         if (link is null) throw HttpException.BadRequest("The joining link is required");
         if (!HttpLink().IsMatch(link) || link.Length > 500)
             throw HttpException.BadRequest("The joining link must be a web address starting with http:// or https://");
-        if (b.Str("notes") is { Length: > 500 }) throw HttpException.BadRequest("Notes must be 500 characters or fewer");
-        return b;
+        var notes = Text(r.Notes);
+        if (notes is { Length: > 500 }) throw HttpException.BadRequest("Notes must be 500 characters or fewer");
+
+        row.Title = title;
+        row.ClassId = classId;
+        row.SubjectId = r.SubjectId is 0 ? null : r.SubjectId;
+        row.ClassDate = date;
+        row.StartTime = start;
+        row.EndTime = end;
+        row.Link = link;
+        row.TeacherName = Text(r.TeacherName);
+        row.Notes = notes;
     }
 
-    public async Task<int> CreateAsync(JsonObject? body, CancellationToken ct = default)
+    public async Task<int> CreateAsync(OnlineClassRequestDto request, CancellationToken ct = default)
     {
-        var input = new JsonObject { ["teacherName"] = user.Name };
-        foreach (var (k, v) in body ?? []) input[k] = v?.DeepClone();
-        var clean = await CleanAsync(input, ct);
         var row = new OnlineClass();
-        CrudService.Apply(clean, Fields, row, blankAsNull: false);
+        await CleanIntoAsync(request with { TeacherName = request.TeacherName ?? user.Name }, row, ct);
         onlineClasses.Add(row);
         await unitOfWork.SaveChangesAsync(ct);
         return row.Id;
     }
 
-    public async Task UpdateAsync(int id, JsonObject? body, CancellationToken ct = default)
+    /// <summary>{ ...row, ...request }: a field left out keeps its saved value.</summary>
+    public async Task UpdateAsync(int id, OnlineClassRequestDto request, CancellationToken ct = default)
     {
         var row = await onlineClasses.FindAsync(id, ct) ?? throw HttpException.NotFound("Online class not found");
-        var input = JsonDefaults.ToJsonObject(row); // { ...row.toJSON(), ...req.body }
-        foreach (var (k, v) in body ?? []) input[k] = v?.DeepClone();
-        var clean = await CleanAsync(input, ct);
-        CrudService.Apply(clean, Fields, row, blankAsNull: false);
+        var merged = new OnlineClassRequestDto(
+            request.Title ?? row.Title, request.ClassId ?? row.ClassId, request.SubjectId ?? row.SubjectId, request.ClassDate ?? row.ClassDate,
+            request.StartTime ?? row.StartTime, request.EndTime ?? row.EndTime, request.Link ?? row.Link,
+            request.TeacherName ?? row.TeacherName, request.Notes ?? row.Notes);
+        await CleanIntoAsync(merged, row, ct);
         await unitOfWork.SaveChangesAsync(ct);
     }
 
@@ -108,9 +110,6 @@ public sealed partial class OnlineClassesService(IOnlineClassRepository onlineCl
 
     [GeneratedRegex("^([01][0-9]|2[0-3]):[0-5][0-9]$")]
     private static partial Regex Time();
-
-    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}$")]
-    private static partial Regex IsoDate();
 
     [GeneratedRegex(@"^https?://\S+$", RegexOptions.IgnoreCase)]
     private static partial Regex HttpLink();

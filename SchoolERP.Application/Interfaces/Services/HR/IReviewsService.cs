@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Files;
 using SchoolERP.Application.Modules.HR;
+using SchoolERP.Contracts.DTOs.HR;
 
 namespace SchoolERP.Application.Interfaces.Services;
 
@@ -10,9 +11,9 @@ public interface IReviewsService
 {
     Task<List<JsonObject>> ListAsync(int? staffId, CancellationToken ct = default);
 
-    Task<int> CreateAsync(Body b, CancellationToken ct = default);
+    Task<int> CreateAsync(PerformanceReviewRequestDto request, CancellationToken ct = default);
 
-    Task UpdateAsync(int id, Body b, CancellationToken ct = default);
+    Task UpdateAsync(int id, PerformanceReviewRequestDto request, CancellationToken ct = default);
 
     Task FinalizeAsync(int id, CancellationToken ct = default);
 

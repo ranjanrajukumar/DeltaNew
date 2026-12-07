@@ -8,8 +8,8 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Academics;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Academics;
+using SchoolERP.Contracts.DTOs.Common;
 
 namespace SchoolERP.API.Controllers;
 

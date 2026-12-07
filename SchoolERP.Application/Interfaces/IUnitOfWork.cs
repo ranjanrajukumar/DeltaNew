@@ -10,4 +10,16 @@ public interface IUnitOfWork
 
     /// <summary>Runs <paramref name="work"/> in one transaction (joins the current one if a transaction is already open).</summary>
     Task<T> InTransactionAsync<T>(Func<Task<T>> work, CancellationToken ct = default);
+
+    /// <summary>
+    /// Forgets every change not yet saved (new rows are dropped, edited rows get their loaded values back), so a step that
+    /// failed halfway does not leave changes behind for the next save.
+    /// </summary>
+    void DiscardChanges();
+
+    /// <summary>
+    /// Stops tracking every loaded row (call after saving). Needed before deleting a row whose children were loaded tracked:
+    /// EF refuses to remove a parent while it tracks required children, and the soft-delete rules cascade to them anyway.
+    /// </summary>
+    void ClearTracking();
 }

@@ -1,6 +1,5 @@
-using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Academics;
+using SchoolERP.Contracts.DTOs.Academics;
 
 namespace SchoolERP.Application.Interfaces.Services;
 

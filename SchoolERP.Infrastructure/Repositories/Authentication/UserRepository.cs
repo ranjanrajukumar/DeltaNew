@@ -10,6 +10,8 @@ public sealed class UserRepository(ApplicationDbContext db) : Repository<User>(d
 {
     public Task<User?> GetByEmailAsync(string email, CancellationToken ct = default) => Read.FirstOrDefaultAsync(u => u.Email == email, ct);
 
+    public Task<bool> EmailTakenAsync(string email, CancellationToken ct = default) => Set.AnyAsync(u => u.Email == email, ct);
+
     public async Task<User?> GetByAdmissionNoAsync(string admissionNo, CancellationToken ct = default)
     {
         var studentId = await Db.Set<Student>().Where(s => s.AdmissionNo == admissionNo).Select(s => (int?)s.Id).FirstOrDefaultAsync(ct);

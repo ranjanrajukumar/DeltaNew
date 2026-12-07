@@ -19,7 +19,7 @@ public static class SwaggerExtensions
                 {
                     schema.Type = JsonSchemaType.Object;
                     schema.Description = "JSON request body. See the endpoint documentation for accepted fields.";
-                    schema.Example = System.Text.Json.Nodes.JsonNode.Parse("{}");
+                    schema.Examples = [System.Text.Json.Nodes.JsonNode.Parse("{}")!];
                 }
                 return Task.CompletedTask;
             });

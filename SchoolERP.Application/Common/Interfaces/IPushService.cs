@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 
+using SchoolERP.Contracts.DTOs.Messaging;
+
 namespace SchoolERP.Application.Common.Interfaces;
 
 /// <summary>Browser push notifications (the Node app's push/push.service.js).</summary>
@@ -9,7 +11,7 @@ public interface IPushService
     Task<string> PublicKeyAsync(CancellationToken ct = default);
 
     /// <summary>Registers (or takes over) a browser endpoint for the signed-in user.</summary>
-    Task SubscribeAsync(int userId, JsonObject? subscription, string? userAgent, CancellationToken ct = default);
+    Task SubscribeAsync(int userId, PushSubscribeRequestDto subscription, string? userAgent, CancellationToken ct = default);
 
     Task UnsubscribeAsync(int userId, string? endpoint, CancellationToken ct = default);
 
@@ -22,5 +24,5 @@ public interface IPushService
     Task<object> AudienceSizeAsync(string? audience, CancellationToken ct = default);
 
     /// <summary>Sends to every registered device of an audience; returns { devices, delivered, failed, removed }.</summary>
-    Task<object> SendAsync(JsonObject? body, CancellationToken ct = default);
+    Task<object> SendAsync(PushSendRequestDto request, CancellationToken ct = default);
 }

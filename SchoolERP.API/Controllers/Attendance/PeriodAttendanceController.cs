@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
@@ -10,6 +9,7 @@ using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Modules.Attendance;
 using SchoolERP.Application.Modules.Leave;
 using SchoolERP.Application.Modules.Messaging;
+using SchoolERP.Contracts.DTOs.Attendance;
 
 namespace SchoolERP.API.Controllers;
 
@@ -30,8 +30,8 @@ public sealed class PeriodAttendanceController(IAttendanceExtrasService extras) 
 
     /// <summary>{ classId, date, period, subjectId?, records: [{ studentId, status }] }</summary>
     [HttpPost]
-    public async Task<IActionResult> Save([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        Ok(new { saved = await extras.SavePeriodAsync(json, ct) });
+    public async Task<IActionResult> Save([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PeriodAttendanceRequestDto? request, CancellationToken ct) =>
+        Ok(new { saved = await extras.SavePeriodAsync(request.OrEmpty(), ct) });
 
     /// <summary>?classId=&amp;from=&amp;to= : periods missed per student, worst first.</summary>
     [HttpGet("summary")]

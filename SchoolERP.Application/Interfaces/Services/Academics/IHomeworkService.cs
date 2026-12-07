@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SchoolERP.Application.Common.Helpers;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Interfaces.Services;
@@ -9,15 +9,15 @@ public interface IHomeworkService
 {
     Task<List<JsonObject>> ListAsync(int? classId, int? subjectId, CancellationToken ct = default);
 
-    Task<int> CreateAsync(Body body, CancellationToken ct = default);
+    Task<int> CreateAsync(HomeworkRequestDto request, CancellationToken ct = default);
 
-    Task UpdateAsync(int id, Body body, CancellationToken ct = default);
+    Task UpdateAsync(int id, HomeworkRequestDto request, CancellationToken ct = default);
 
     Task DeleteAsync(int id, CancellationToken ct = default);
 
     Task<object> SubmissionsAsync(int id, CancellationToken ct = default);
 
-    Task<int> SaveSubmissionsAsync(int id, JsonNode? records, CancellationToken ct = default);
+    Task<int> SaveSubmissionsAsync(int id, IReadOnlyList<HomeworkSubmissionRecordDto?>? records, CancellationToken ct = default);
 
     /// <summary>A child's view: homework for their class with their own submission status.</summary>
     Task<List<JsonObject>> ForStudentAsync(Student student, CancellationToken ct = default);

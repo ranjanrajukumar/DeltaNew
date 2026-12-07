@@ -8,8 +8,8 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Academics;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Academics;
+using SchoolERP.Contracts.DTOs.Common;
 
 namespace SchoolERP.API.Controllers;
 
@@ -24,13 +24,13 @@ public sealed class OnlineClassesController(IOnlineClassService onlineClasses) :
         Ok(await onlineClasses.ListAsync(QueryValue.Id(classId), when, ct));
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] OnlineClassRequestDto request, CancellationToken ct) =>
-        StatusCode(201, new { id = await onlineClasses.CreateAsync(RequestDtoMapper.ToJson(request), ct) });
+    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] OnlineClassRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await onlineClasses.CreateAsync(request.OrEmpty(), ct) });
 
     [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(int id, [FromBody] OnlineClassRequestDto request, CancellationToken ct)
+    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] OnlineClassRequestDto? request, CancellationToken ct)
     {
-        await onlineClasses.UpdateAsync(id, RequestDtoMapper.ToJson(request), ct);
+        await onlineClasses.UpdateAsync(id, request.OrEmpty(), ct);
         return Ok(new { ok = true });
     }
 

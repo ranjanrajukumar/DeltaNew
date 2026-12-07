@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Files;
 using SchoolERP.Application.Modules.HR;
+using SchoolERP.Contracts.DTOs.HR;
 
 namespace SchoolERP.Application.Interfaces.Services;
 
@@ -15,9 +16,9 @@ public interface IStaffService
 
     Task<JsonObject> GetAsync(int id, string? role, CancellationToken ct = default);
 
-    Task<int> CreateAsync(Body body, CancellationToken ct = default);
+    Task<int> CreateAsync(StaffRequestDto request, CancellationToken ct = default);
 
-    Task UpdateAsync(int id, Body body, CancellationToken ct = default);
+    Task UpdateAsync(int id, StaffRequestDto request, CancellationToken ct = default);
 
     Task DeleteAsync(int id, CancellationToken ct = default);
 

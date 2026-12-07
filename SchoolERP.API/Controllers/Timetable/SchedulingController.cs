@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
@@ -7,7 +6,8 @@ using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Common;
+using SchoolERP.Contracts.DTOs.Timetable;
 
 namespace SchoolERP.API.Controllers;
 
@@ -16,9 +16,10 @@ namespace SchoolERP.API.Controllers;
 [Route("api/scheduling")]
 public sealed class SchedulingController(ISchedulingService scheduling) : ControllerBase
 {
+    /// <summary>{ roomId, date, period, purpose }</summary>
     [HttpPost("bookings")]
-    public async Task<IActionResult> Book([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        StatusCode(201, new { id = await scheduling.CreateBookingAsync(json, ct) });
+    public async Task<IActionResult> Book([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RoomBookingRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await scheduling.CreateBookingAsync(request.OrEmpty(), ct) });
 
     [HttpDelete("bookings/{id:int}")]
     public async Task<IActionResult> DeleteBooking(int id, CancellationToken ct)
@@ -43,8 +44,8 @@ public sealed class SchedulingController(ISchedulingService scheduling) : Contro
 
     /// <summary>{ slotId, date, substituteId, reason? }</summary>
     [HttpPost("substitutions")]
-    public async Task<IActionResult> Assign([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        StatusCode(201, new { id = await scheduling.AssignSubstituteAsync(json, ct) });
+    public async Task<IActionResult> Assign([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SubstitutionRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await scheduling.AssignSubstituteAsync(request.OrEmpty(), ct) });
 
     [HttpDelete("substitutions/{id:int}")]
     public async Task<IActionResult> Remove(int id, CancellationToken ct)

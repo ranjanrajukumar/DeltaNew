@@ -8,6 +8,7 @@ using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Application.Modules.Boards;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Exams;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Exams;
@@ -23,12 +24,20 @@ public sealed class ExamExtrasService(
     /* ---------- Grade setup ---------- */
 
     /// <summary>Saves a board's grade scale and pass mark as a new version of its grading rule.</summary>
-    public Task SaveGradingAsync(JsonObject? json, CancellationToken ct = default)
+    public Task SaveGradingAsync(GradingRuleRequestDto request, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        var payload = new JsonObject { ["passPercent"] = json?["passPercent"]?.DeepClone(), ["bands"] = json?["bands"]?.DeepClone() };
-        return boards.SaveRuleAsync(b.Raw("board")?.DeepClone() ?? "CBSE", "grading", "default", null, payload,
-            b.Str("sourceRef"), b.Raw("changeNote") is null ? "Edited in Grade setup" : b.Str("changeNote"), user.Name, ct);
+        // the rule payload is stored as JSON; the board validator checks and cleans it
+        JsonArray? bands = null;
+        if (request.Bands is { } list)
+        {
+            bands = [];
+            foreach (var band in list)
+                bands.Add(band is null ? null : new JsonObject { ["grade"] = band.Grade, ["min"] = band.Min });
+        }
+        var payload = new JsonObject { ["passPercent"] = request.PassPercent, ["bands"] = bands };
+        JsonNode boardRef = JsonValue.Create(request.Board ?? "CBSE")!;
+        return boards.SaveRuleAsync(boardRef, "grading", "default", null, payload,
+            request.SourceRef, request.ChangeNote ?? "Edited in Grade setup", user.Name, ct);
     }
 
     public async Task<object> GradingJsonAsync(string? board, CancellationToken ct = default)
@@ -43,9 +52,9 @@ public sealed class ExamExtrasService(
     /// Gives each class its board's yearly exams and the result group that combines them by weight. A class that already has the
     /// group is left alone, as is any exam name it already has.
     /// </summary>
-    public async Task<object> ApplyExamPatternAsync(JsonNode? classIdsNode, CancellationToken ct = default)
+    public async Task<object> ApplyExamPatternAsync(ExamPatternRequestDto request, CancellationToken ct = default)
     {
-        var ids = classIdsNode is JsonArray a ? a.Select(n => Body.AsNumber(n) is { } x ? (int)x : 0).ToList() : [];
+        var ids = request.ClassIds ?? [];
         var classes = await examRepo.ClassesAsync(ids, ct);
         if (classes.Count == 0) throw HttpException.BadRequest("No classes to apply a pattern to");
         int examCount = 0, groupCount = 0;
@@ -109,10 +118,10 @@ public sealed class ExamExtrasService(
         }).ToList();
     }
 
-    public async Task<int> CreateGroupAsync(Body b, CancellationToken ct = default)
+    public async Task<int> CreateGroupAsync(ExamGroupRequestDto request, CancellationToken ct = default)
     {
-        if (!b.Truthy("classId") || b.IsBlankTrimmed("name")) throw HttpException.BadRequest("Class and name are required");
-        var group = new ExamGroup { ClassId = b.Int("classId") ?? throw HttpException.BadRequest("Invalid value in the request"), Name = b.Trimmed("name") };
+        if (request.ClassId is not { } classId || classId == 0 || string.IsNullOrWhiteSpace(request.Name)) throw HttpException.BadRequest("Class and name are required");
+        var group = new ExamGroup { ClassId = classId, Name = request.Name.Trim() };
         groupRepo.Add(group);
         await unitOfWork.SaveChangesAsync(ct);
         return group.Id;
@@ -126,23 +135,23 @@ public sealed class ExamExtrasService(
     }
 
     /// <summary>Attaches an exam to a group of the same class, or detaches it when the group is empty.</summary>
-    public async Task AssignExamAsync(Body b, CancellationToken ct = default)
+    public async Task AssignExamAsync(ExamAssignmentRequestDto request, CancellationToken ct = default)
     {
-        var examId = b.Int("examId");
+        var examId = request.ExamId;
         var exam = examId is null ? null : await examRepo.FindAsync(examId.Value, ct);
         if (exam is null) throw HttpException.NotFound("Exam not found");
-        int? groupId = b.Truthy("groupId") ? b.Int("groupId") : null;
-        if (b.Truthy("groupId"))
+        int? groupId = request.GroupId is { } g && g != 0 ? g : null;
+        if (groupId is not null)
         {
-            var group = groupId is null ? null : await groupRepo.GetAsync(groupId.Value, ct);
+            var group = await groupRepo.GetAsync(groupId.Value, ct);
             if (group is null) throw HttpException.NotFound("Exam group not found");
             if (group.ClassId != exam.ClassId) throw HttpException.BadRequest("An exam can only join a group of its own class");
         }
         exam.ExamGroupId = groupId;
-        // weight !== undefined && weight !== '' (a null weight is checked, and refused)
-        if (b.Has("weight") && !(b.Raw("weight") is JsonValue wv && wv.TryGetValue<string>(out var ws) && ws == ""))
+        // weight !== undefined && weight !== '' (a null weight is checked, and refused: it arrives as the text "null")
+        if (!string.IsNullOrEmpty(request.Weight))
         {
-            if (b.Num("weight") is not { } w || w != Math.Floor(w) || w < 1 || w > 1000) throw HttpException.BadRequest("Weight must be a whole number from 1 to 1000");
+            if (Body.AsNumber(request.Weight) is not { } w || w != Math.Floor(w) || w < 1 || w > 1000) throw HttpException.BadRequest("Weight must be a whole number from 1 to 1000");
             exam.Weight = (int)w;
         }
         await unitOfWork.SaveChangesAsync(ct);
@@ -294,10 +303,10 @@ public sealed class ExamExtrasService(
         (await revaluations.ListAsync(status, studentId, examId, ct)).Select(Shape).ToList();
 
     /// <summary>The student must have a mark in that exam and subject; one open request per student, exam and subject.</summary>
-    public async Task<int> RequestRevaluationAsync(Body b, int requestedBy, CancellationToken ct = default)
+    public async Task<int> RequestRevaluationAsync(RevaluationRequestDto request, int requestedBy, CancellationToken ct = default)
     {
-        if (b.IsBlankTrimmed("reason")) throw HttpException.BadRequest("A reason is required");
-        int? examId = b.Int("examId"), studentId = b.Int("studentId"), subjectId = b.Int("subjectId");
+        if (string.IsNullOrWhiteSpace(request.Reason)) throw HttpException.BadRequest("A reason is required");
+        int? examId = request.ExamId, studentId = request.StudentId, subjectId = request.SubjectId;
         var mark = await markRepo.GetAsync(examId, studentId, subjectId, ct)
             ?? throw HttpException.NotFound("There is no recorded mark for that student, exam and subject");
         if (await revaluations.PendingExistsAsync(examId, studentId, subjectId, ct))
@@ -305,7 +314,7 @@ public sealed class ExamExtrasService(
         var row = new RevaluationRequest
         {
             ExamId = mark.ExamId, StudentId = mark.StudentId, SubjectId = mark.SubjectId, OriginalMarks = mark.Marks,
-            Reason = b.Trimmed("reason"), RequestedBy = requestedBy,
+            Reason = request.Reason.Trim(), RequestedBy = requestedBy,
         };
         revaluations.Add(row);
         await unitOfWork.SaveChangesAsync(ct);
@@ -316,17 +325,17 @@ public sealed class ExamExtrasService(
     /// Accepting records the corrected mark on the exam itself in the same transaction, so results and report cards update at
     /// once; the request keeps the original mark as the audit trail. Marks may go up or down.
     /// </summary>
-    public Task DecideRevaluationAsync(int id, string decision, Body b, CancellationToken ct = default) => unitOfWork.InTransactionAsync(async () =>
+    public Task DecideRevaluationAsync(int id, string decision, RevaluationDecisionRequestDto request, CancellationToken ct = default) => unitOfWork.InTransactionAsync(async () =>
     {
         var req = await revaluations.FindWithExamAsync(id, ct)
             ?? throw HttpException.NotFound("Revaluation request not found");
         if (req.Status != "pending") throw HttpException.Conflict($"This request is already {req.Status}");
-        var remarks = b.Str("remarks");
+        var remarks = request.Remarks;
         if (decision == "accepted")
         {
             var max = req.Exam!.MaxMarks;
-            if (!b.Has("newMarks") || (b.Raw("newMarks") is JsonValue v && v.TryGetValue<string>(out var s) && s == "")
-                || b.Num("newMarks") is not { } marks || marks < 0 || marks > max)
+            // missing, null, '' or not a number: refused
+            if (request.NewMarks is not { } marks || marks < 0 || marks > max)
                 throw HttpException.BadRequest($"The revised mark must be between 0 and {max}");
             var mark = await markRepo.FindAsync(req.ExamId, req.StudentId, req.SubjectId, ct);
             if (mark is null)
@@ -334,9 +343,9 @@ public sealed class ExamExtrasService(
                 mark = new Mark { ExamId = req.ExamId, StudentId = req.StudentId, SubjectId = req.SubjectId };
                 markRepo.Add(mark);
             }
-            mark.Marks = (decimal)marks;
+            mark.Marks = marks;
             req.Status = "accepted";
-            req.NewMarks = (decimal)marks;
+            req.NewMarks = marks;
             req.Remarks = string.IsNullOrWhiteSpace(remarks) ? null : remarks.Trim();
         }
         else

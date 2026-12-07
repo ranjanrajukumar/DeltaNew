@@ -1,8 +1,5 @@
-using System.Text.Json.Nodes;
-using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Attendance;
-using SchoolERP.Application.Modules.Leave;
-using SchoolERP.Domain.Entities;
+using SchoolERP.Contracts.DTOs.Attendance;
 
 namespace SchoolERP.Application.Interfaces.Services;
 
@@ -16,7 +13,7 @@ public interface IAttendanceService
     Task<List<object>> RosterAsync(DateOnly date, int? classId, CancellationToken ct = default);
 
     /// <summary>Saves a day's marks atomically, logging corrections.</summary>
-    Task<(int Saved, int Corrected)> SaveAsync(string? dateText, JsonNode? recordsNode, string? reason, int userId, string? userName, string? role, CancellationToken ct = default);
+    Task<(int Saved, int Corrected)> SaveAsync(AttendanceSaveRequestDto request, int userId, string? userName, string? role, CancellationToken ct = default);
 
     Task<(int Saved, int Corrected)> SaveAsync(string? dateText, IReadOnlyList<AttendanceService.Mark> records, string? reason, int userId, string? userName, string? role, CancellationToken ct = default);
 

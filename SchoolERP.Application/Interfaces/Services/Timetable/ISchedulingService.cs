@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Domain.Entities;
+using SchoolERP.Contracts.DTOs.Timetable;
 
 namespace SchoolERP.Application.Interfaces.Services;
 
@@ -13,7 +14,7 @@ public interface ISchedulingService
 
     Task<object> RoomScheduleAsync(int id, CancellationToken ct = default);
 
-    Task<int> CreateBookingAsync(JsonObject? json, CancellationToken ct = default);
+    Task<int> CreateBookingAsync(RoomBookingRequestDto request, CancellationToken ct = default);
 
     Task DeleteBookingAsync(int id, CancellationToken ct = default);
 
@@ -24,7 +25,7 @@ public interface ISchedulingService
 
     Task<List<object>> NeededCoverAsync(DateOnly? date, CancellationToken ct = default);
 
-    Task<int> AssignSubstituteAsync(JsonObject? json, CancellationToken ct = default);
+    Task<int> AssignSubstituteAsync(SubstitutionRequestDto request, CancellationToken ct = default);
 
     Task RemoveSubstitutionAsync(int id, CancellationToken ct = default);
 

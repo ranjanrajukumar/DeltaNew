@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using SchoolERP.Application.Common.Helpers;
+using SchoolERP.Contracts.DTOs.Students;
 
 namespace SchoolERP.Application.Modules.Admissions;
 
@@ -102,26 +103,29 @@ public static partial class EnquiryFields
     private static double? Number(string s) =>
         double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
 
-    private static JsonArray ListOf(JsonNode? input)
+    /// <summary>A typed qualification or sibling row as column → value, keyed like the stored rows.</summary>
+    private static Dictionary<string, string?> ColumnsOf(object? row) => row switch
     {
-        if (input is JsonArray a) return a;
-        if (input is JsonValue v && v.TryGetValue<string>(out var text) && !string.IsNullOrEmpty(text))
+        QualificationRowDto q => new()
         {
-            try { return JsonNode.Parse(text) as JsonArray ?? []; }
-            catch (System.Text.Json.JsonException) { return []; }
-        }
-        return [];
-    }
+            ["exam"] = q.Exam, ["board"] = q.Board, ["institute"] = q.Institute, ["subject"] = q.Subject, ["medium"] = q.Medium,
+            ["eduStatus"] = q.EduStatus, ["year"] = q.Year, ["rollNo"] = q.RollNo, ["marksObtained"] = q.MarksObtained,
+            ["maxMarks"] = q.MaxMarks, ["percent"] = q.Percent, ["grade"] = q.Grade,
+        },
+        SiblingRowDto s => new() { ["type"] = s.Type, ["admissionNo"] = s.AdmissionNo, ["name"] = s.Name, ["className"] = s.ClassName },
+        _ => [],
+    };
 
-    private static (JsonArray? Rows, string? Error) CleanRows(JsonNode? input, (string Key, string Label, int Max)[] columns, bool siblings)
+    private static (JsonArray? Rows, string? Error) CleanRows(System.Collections.IEnumerable input, (string Key, string Label, int Max)[] columns, bool siblings)
     {
         var rows = new JsonArray();
-        foreach (var raw in ListOf(input))
+        foreach (var item in input)
         {
+            var raw = ColumnsOf(item);
             var row = new Dictionary<string, string>();
             foreach (var (key, label, max) in columns)
             {
-                var v = (Body.AsString(raw?[key]) ?? "").Trim();
+                var v = (raw.GetValueOrDefault(key) ?? "").Trim();
                 if (v.Length > max)
                     return (null, siblings ? $"Sibling {label.ToLowerInvariant()} must be {max} characters or fewer" : $"{label} must be {max} characters or fewer");
                 row[key] = v;
@@ -150,29 +154,35 @@ public static partial class EnquiryFields
         return (rows, null);
     }
 
-    /// <summary>The extra fields of a request ready to save: text trimmed (empty = null), flags true/false. Returns the data or an error.</summary>
-    public static (JsonObject Data, string? Error) Clean(Body body)
+    /// <summary>
+    /// The extra fields of a request ready to save: text trimmed (empty = null), flags true/false, dates checked as
+    /// YYYY-MM-DD (typed or text), numbers parsed leniently. Returns the data or an error.
+    /// The fields of <see cref="All"/> are read by name from the enquiry, application or student request.
+    /// </summary>
+    public static (JsonObject Data, string? Error) Clean(object request)
     {
         var data = new JsonObject();
         foreach (var f in All)
         {
-            if (!body.Has(f.Key)) continue;
+            if (RequestValues.Of(request, f.Key) is not { } raw) continue;
             switch (f.Type)
             {
                 case "json":
                 {
-                    var (rows, error) = CleanRows(body.Raw(f.Key), f.Key == "siblings" ? SiblingColumns : QualificationColumns, f.Key == "siblings");
+                    var (rows, error) = CleanRows(
+                        raw as System.Collections.IEnumerable ?? Array.Empty<object>(), f.Key == "siblings" ? SiblingColumns : QualificationColumns, f.Key == "siblings");
                     if (error is not null) return (data, error);
                     data[f.Key] = rows!.Count > 0 ? rows : null;
                     break;
                 }
                 case "bool":
-                    data[f.Key] = body.IsTrue(f.Key);
+                    data[f.Key] = raw is true;
                     break;
                 case "date":
                 {
-                    if (body.IsBlankTrimmed(f.Key)) { data[f.Key] = null; break; }
-                    var text = body.Trimmed(f.Key);
+                    // a typed day, or text (a form sends YYYY-MM-DD); blank is null
+                    var text = RequestValues.TextOf(raw)!.Trim();
+                    if (text == "") { data[f.Key] = null; break; }
                     var d = text.Length >= 10 ? text[..10] : text;
                     if (!IsoDate().IsMatch(d) || !DateOnly.TryParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
                         return (data, $"{f.Label} is not a valid date");
@@ -182,9 +192,9 @@ public static partial class EnquiryFields
                 }
                 case "number":
                 {
-                    if (body.IsBlankTrimmed(f.Key)) { data[f.Key] = null; break; }
-                    var n = body.Num(f.Key);
-                    if (n is not { } value || double.IsInfinity(value) || value < 0) return (data, $"{f.Label} must be a number, zero or more");
+                    if (RequestValues.TextOf(raw)!.Trim() == "") { data[f.Key] = null; break; }
+                    if (RequestValues.NumberOf(raw) is not { } value || double.IsInfinity(value) || value < 0)
+                        return (data, $"{f.Label} must be a number, zero or more");
                     if (f.Key.EndsWith("Percent", StringComparison.Ordinal) && value > 100) return (data, $"{f.Label} cannot be above 100");
                     if (value > 99999999999) return (data, $"{f.Label} is too large");
                     data[f.Key] = value;
@@ -192,13 +202,20 @@ public static partial class EnquiryFields
                 }
                 default:
                 {
-                    var v = body.IsBlankTrimmed(f.Key) ? null : body.Trimmed(f.Key);
+                    var text = RequestValues.TextOf(raw)?.Trim();
+                    var v = string.IsNullOrEmpty(text) ? null : text;
                     if (v is not null && v.Length > f.Max) return (data, $"{f.Label} must be {f.Max} characters or fewer");
                     data[f.Key] = v;
                     break;
                 }
             }
         }
+        return Validate(data);
+    }
+
+    /// <summary>The cross-field checks: email, phone, landline and blood group formats.</summary>
+    private static (JsonObject Data, string? Error) Validate(JsonObject data)
+    {
         string? Text(string key) => data[key] is JsonValue jv && jv.TryGetValue<string>(out var s) ? s : null;
         foreach (var f in All)
         {

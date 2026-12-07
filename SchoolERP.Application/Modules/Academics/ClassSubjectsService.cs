@@ -6,6 +6,7 @@ using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Modules.Boards;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Academics;
@@ -37,10 +38,10 @@ public sealed partial class ClassSubjectsService(
         }).ToList();
     }
 
-    public async Task<int> CreateAsync(Body body, CancellationToken ct = default)
+    public async Task<int> CreateAsync(ClassSubjectRequestDto request, CancellationToken ct = default)
     {
         var row = new ClassSubject();
-        SubjectMapService.ApplyClassSubject(body, row);
+        SubjectMapService.ApplyClassSubject(request, row);
         if (await classSubjects.ExistsAsync(row.ClassId, row.SubjectId, ct))
             throw HttpException.Conflict("That subject is already in this class");
         classSubjects.Add(row);
@@ -48,10 +49,10 @@ public sealed partial class ClassSubjectsService(
         return row.Id;
     }
 
-    public async Task UpdateAsync(int id, Body body, CancellationToken ct = default)
+    public async Task UpdateAsync(int id, ClassSubjectRequestDto request, CancellationToken ct = default)
     {
         var row = await classSubjects.FindAsync(id, ct) ?? throw HttpException.NotFound("Not found");
-        SubjectMapService.ApplyClassSubject(body, row, partial: true);
+        SubjectMapService.ApplyClassSubject(request, row, partial: true);
         await unitOfWork.SaveChangesAsync(ct);
         await subjectMap.AfterClassSubjectChangeAsync(row.Id, ct);
     }
@@ -68,11 +69,9 @@ public sealed partial class ClassSubjectsService(
     /// Gives each class (all, or the listed ones) its board's default subjects and periods per week. Subjects are created when
     /// missing; anything already assigned is kept, and only a missing periods-per-week is filled in.
     /// </summary>
-    public async Task<object> ApplyTemplateAsync(JsonNode? classIds, CancellationToken ct = default)
+    public async Task<object> ApplyTemplateAsync(IReadOnlyList<int>? classIds, CancellationToken ct = default)
     {
-        var wanted = classIds is JsonArray list
-            ? list.Select(n => Body.AsNumber(n) is { } d && d == Math.Floor(d) ? (int)d : 0).ToList()
-            : [];
+        var wanted = classIds?.ToList() ?? [];
         var classes = await classSubjects.ClassesAsync(wanted, ct);
         if (classes.Count == 0) throw HttpException.BadRequest("No classes to apply a template to");
 

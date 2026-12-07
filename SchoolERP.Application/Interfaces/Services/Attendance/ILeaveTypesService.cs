@@ -1,6 +1,5 @@
-using System.Text.Json.Nodes;
-using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Attendance;
+using SchoolERP.Contracts.DTOs.Attendance;
 using SchoolERP.Application.Modules.Leave;
 using SchoolERP.Domain.Entities;
 
@@ -14,9 +13,9 @@ public interface ILeaveTypesService
     /// <summary>The type an application names, checked to be active and to apply to this kind of person.</summary>
     Task<LeaveType> TypeForAsync(int? id, string kind, CancellationToken ct = default);
 
-    Task<int> CreateAsync(Body body, CancellationToken ct = default);
+    Task<int> CreateAsync(LeaveTypeRequestDto request, CancellationToken ct = default);
 
-    Task UpdateAsync(int id, Body body, CancellationToken ct = default);
+    Task UpdateAsync(int id, LeaveTypeRequestDto request, CancellationToken ct = default);
 
     Task DeleteAsync(int id, CancellationToken ct = default);
 

@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
@@ -8,8 +7,8 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Academics;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Academics;
+using SchoolERP.Contracts.DTOs.Common;
 
 namespace SchoolERP.API.Controllers;
 
@@ -30,13 +29,13 @@ public sealed class CalendarController(ICalendarService calendar) : ControllerBa
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CalendarEventRequestDto request, CancellationToken ct) =>
-        StatusCode(201, new { id = await calendar.CreateAsync(RequestDtoMapper.ToBody(request), ct) });
+    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CalendarEventRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await calendar.CreateAsync(request.OrEmpty(), ct) });
 
     [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(int id, [FromBody] CalendarEventRequestDto request, CancellationToken ct)
+    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CalendarEventRequestDto? request, CancellationToken ct)
     {
-        await calendar.UpdateAsync(id, RequestDtoMapper.ToBody(request), ct);
+        await calendar.UpdateAsync(id, request.OrEmpty(), ct);
         return Ok(new { ok = true });
     }
 

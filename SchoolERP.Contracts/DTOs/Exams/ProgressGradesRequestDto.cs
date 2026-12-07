@@ -1,5 +1,6 @@
-using System.Text.Json.Nodes;
+using SchoolERP.Contracts.DTOs.Common;
 
-namespace SchoolERP.Contracts.Exams;
+namespace SchoolERP.Contracts.DTOs.Exams;
 
-public sealed record ProgressGradesRequestDto(JsonArray? Records);
+/// <summary>POST /api/progress-card/groups/{groupId}/grades: a blank grade clears the cell.</summary>
+public sealed record ProgressGradesRequestDto(List<ProgressGradeItemDto?>? Records);

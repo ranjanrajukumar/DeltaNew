@@ -6,6 +6,7 @@ using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Academics;
@@ -48,13 +49,13 @@ public sealed class HomeworkService(
             return o;
         }).ToList();
 
-    public async Task<int> CreateAsync(Body body, CancellationToken ct = default)
+    public async Task<int> CreateAsync(HomeworkRequestDto request, CancellationToken ct = default)
     {
-        if (body.IsBlankTrimmed("title") || !body.Truthy("classId") || !body.Truthy("subjectId") || !body.Truthy("dueDate"))
+        if (string.IsNullOrWhiteSpace(request.Title) || request.ClassId is null or 0 || request.SubjectId is null or 0 || request.DueDate is null)
             throw HttpException.BadRequest("Class, subject, title and due date are required");
         var h = new Homework();
-        CrudService.Apply(body, Fields, h);
-        if (!body.Truthy("assignedOn")) h.AssignedOn = Clock.Today();
+        CrudService.Apply(request, Fields, h);
+        if (request.AssignedOn is null) h.AssignedOn = Clock.Today();
         if (h.DueDate < h.AssignedOn) throw HttpException.BadRequest("The due date cannot be before the assigned date");
         h.CreatedBy = user.Id;
         h.CreatedByName = user.Name;
@@ -63,12 +64,12 @@ public sealed class HomeworkService(
         return h.Id;
     }
 
-    public async Task UpdateAsync(int id, Body body, CancellationToken ct = default)
+    public async Task UpdateAsync(int id, HomeworkRequestDto request, CancellationToken ct = default)
     {
         var h = await homework.FindAsync(id, ct) ?? throw HttpException.NotFound("Homework not found");
-        CrudService.Apply(body, Fields, h);
+        CrudService.Apply(request, Fields, h);
         if (h.DueDate < h.AssignedOn) throw HttpException.BadRequest("The due date cannot be before the assigned date");
-        if (body.Truthy("maxMarks") && h.MaxMarks is { } max && await homework.HighestMarkAsync(id, ct) is { } w && w > max)
+        if (request.MaxMarks is { } and not 0 && h.MaxMarks is { } max && await homework.HighestMarkAsync(id, ct) is { } w && w > max)
             throw HttpException.Conflict($"A student already has {w.ToString(System.Globalization.CultureInfo.InvariantCulture)} marks, which is above {max}");
         await unitOfWork.SaveChangesAsync(ct);
     }
@@ -108,24 +109,23 @@ public sealed class HomeworkService(
     }
 
     /// <summary>Saves a batch atomically; marks must sit within the homework's maximum when it has one. Returns how many were saved.</summary>
-    public async Task<int> SaveSubmissionsAsync(int id, JsonNode? records, CancellationToken ct = default)
+    public async Task<int> SaveSubmissionsAsync(int id, IReadOnlyList<HomeworkSubmissionRecordDto?>? records, CancellationToken ct = default)
     {
         var h = await homework.GetAsync(id, ct) ?? throw HttpException.NotFound("Homework not found");
-        var clean = (records as JsonArray ?? []).Select(node =>
+        var clean = (records ?? []).Select(r =>
         {
-            var r = new Body(node as JsonObject);
-            var status = r.Str("status");
+            var status = r?.Status;
             if (status is null || !SubmissionStatuses.Contains(status))
                 throw HttpException.BadRequest($"Status must be one of {string.Join(", ", SubmissionStatuses)}");
             decimal? marks = null;
-            if (!r.IsBlank("marks"))
+            if (r?.Marks is { } m)
             {
-                if (r.Num("marks") is not { } m || m < 0) throw HttpException.BadRequest("Marks must be zero or more");
+                if (m < 0) throw HttpException.BadRequest("Marks must be zero or more");
                 if (h.MaxMarks is { } max and not 0 && m > max) throw HttpException.BadRequest($"Marks cannot be above {max}");
-                marks = (decimal)m;
+                marks = m;
             }
-            return (StudentId: r.Int("studentId") ?? throw HttpException.BadRequest("Invalid value in the request"),
-                Status: status, Marks: marks, Remarks: r.Truthy("remarks") ? r.Str("remarks") : null);
+            return (StudentId: r?.StudentId ?? throw HttpException.BadRequest("Invalid value in the request"),
+                Status: status, Marks: marks, Remarks: r?.Remarks is { Length: > 0 } remarks ? remarks : null);
         }).ToList();
 
         await unitOfWork.InTransactionAsync(async () =>

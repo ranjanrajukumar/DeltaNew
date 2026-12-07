@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Attendance;
 using SchoolERP.Application.Modules.Leave;
+using SchoolERP.Contracts.DTOs.Attendance;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Interfaces.Services;
@@ -17,5 +18,5 @@ public interface IMonthlyRegisterService
     Task<JsonObject> StudentMonthlyAsync(string? month, int? classId, CancellationToken ct = default);
 
     /// <summary>Saves edits to student marks one day at a time through the normal flow.</summary>
-    Task<object> SaveStudentMonthlyAsync(JsonObject? body, int userId, string? userName, string? role, CancellationToken ct = default);
+    Task<object> SaveStudentMonthlyAsync(MonthlyAttendanceRequestDto request, int userId, string? userName, string? role, CancellationToken ct = default);
 }

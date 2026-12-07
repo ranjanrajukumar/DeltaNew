@@ -1,12 +1,9 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
 using SchoolERP.API.Filters;
-using SchoolERP.Application.Common.Exceptions;
-using SchoolERP.Application.Common.Helpers;
-using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Exams;
 
 namespace SchoolERP.API.Controllers;
 
@@ -21,8 +18,8 @@ public sealed class ProgressCardController(IProgressService progress) : Controll
     /// <summary>{ name, category? }</summary>
     [HttpPost("areas")]
     [RequireRole("admin")]
-    public async Task<IActionResult> CreateArea([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        StatusCode(201, new { id = await progress.CreateAreaAsync(new Body(json), ct) });
+    public async Task<IActionResult> CreateArea([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ProgressAreaRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await progress.CreateAreaAsync(request.OrEmpty(), ct) });
 
     [HttpDelete("areas/{id:int}")]
     [RequireRole("admin")]
@@ -37,8 +34,8 @@ public sealed class ProgressCardController(IProgressService progress) : Controll
 
     /// <summary>{ records: [{ studentId, areaId, grade, remark? }] }: a blank grade clears the cell.</summary>
     [HttpPost("groups/{groupId:int}/grades")]
-    public async Task<IActionResult> SaveGrades(int groupId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        Ok(new { saved = await progress.SaveGradesAsync(groupId, json?["records"], ct) });
+    public async Task<IActionResult> SaveGrades(int groupId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ProgressGradesRequestDto? request, CancellationToken ct) =>
+        Ok(new { saved = await progress.SaveGradesAsync(groupId, request.OrEmpty(), ct) });
 
     [HttpGet("groups/{groupId:int}/card/{studentId:int}")]
     public async Task<IActionResult> Card(int groupId, int studentId, CancellationToken ct) => Ok(await progress.ProgressCardAsync(groupId, studentId, ct));

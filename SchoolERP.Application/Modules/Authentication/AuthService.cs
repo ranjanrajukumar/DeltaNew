@@ -92,9 +92,9 @@ public sealed class AuthService(
     };
 
     /// <summary>Anyone signed in; the only thing a temporary password may do.</summary>
-    public async Task ChangePasswordAsync(string? currentPassword, JsonNode? newPassword, CancellationToken ct = default)
+    public async Task ChangePasswordAsync(string? currentPassword, string? newPassword, CancellationToken ct = default)
     {
-        var next = newPassword is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        var next = newPassword;
         if (next is null || next.Length < 8) throw HttpException.BadRequest("The new password must be at least 8 characters");
         if (next == currentPassword) throw HttpException.BadRequest("Choose a password different from the current one");
         var user = await users.FindExistingAsync(currentUser.Id, ct);

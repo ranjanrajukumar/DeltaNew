@@ -1,6 +1,8 @@
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
@@ -14,18 +16,18 @@ public sealed partial class ClassService(
     IUnitOfWork unitOfWork) : IClassService
 {
     /// <summary>Checks a class body; partial skips the required checks for fields not sent.</summary>
-    public static List<string> Problems(Body body, bool partial = false)
+    public static List<string> Problems(ClassRequestDto request, bool partial = false)
     {
         var errors = new List<string>();
-        if (!partial || body.Has("name"))
+        if (!partial || request.Name is not null)
         {
-            var name = body.Trimmed("name");
+            var name = (request.Name ?? "").Trim();
             if (name == "") errors.Add("Class name is required");
             else if (name.Length > 50) errors.Add("Class name is too long");
         }
-        if (!partial || body.Has("section"))
+        if (!partial || request.Section is not null)
         {
-            var section = body.Trimmed("section");
+            var section = (request.Section ?? "").Trim();
             if (section == "") errors.Add("Section is required");
             else if (section.Length > 10) errors.Add("Section is too long");
         }
@@ -38,13 +40,13 @@ public sealed partial class ClassService(
     public Task<SchoolClass?> GetAsync(int id, CancellationToken ct = default) => classes.GetAsync(id, ct);
 
     /// <summary>The whitelisted fields of a body: numbers for the ids (blank = null), trimmed text, blank room = null.</summary>
-    private static void Apply(Body body, SchoolClass cls)
+    private static void Apply(ClassRequestDto request, SchoolClass cls)
     {
-        if (body.Has("name")) cls.Name = body.Trimmed("name");
-        if (body.Has("section")) cls.Section = body.Trimmed("section");
-        if (body.Has("room")) cls.Room = body.Trimmed("room") is { Length: > 0 } room ? room : null;
-        if (body.Has("branchId")) cls.BranchId = body.IsBlank("branchId") ? null : body.Int("branchId");
-        if (body.Has("classTeacherId")) cls.ClassTeacherId = body.IsBlank("classTeacherId") ? null : body.Int("classTeacherId");
+        if (request.Name is not null) cls.Name = (request.Name ?? "").Trim();
+        if (request.Section is not null) cls.Section = (request.Section ?? "").Trim();
+        if (request.Room is not null) cls.Room = (request.Room ?? "").Trim() is { Length: > 0 } room ? room : null;
+        if (request.BranchId is not null) cls.BranchId = request.BranchId;
+        if (request.ClassTeacherId is not null) cls.ClassTeacherId = request.ClassTeacherId;
     }
 
     /// <summary>A class teacher must be a real, active staff member.</summary>
@@ -56,20 +58,21 @@ public sealed partial class ClassService(
     }
 
     /// <summary>A class carries its board's id and name. Accepts either, and keeps the two in step. Returns the chosen board, if sent.</summary>
-    private async Task<Board?> ResolveBoardAsync(Body body, CancellationToken ct)
+    private async Task<Board?> ResolveBoardAsync(ClassRequestDto request, CancellationToken ct)
     {
-        var reference = body.Raw("boardId") ?? body.Raw("board"); // body.boardId ?? body.board
+        // body.boardId ?? body.board
+        JsonNode? reference = request.BoardId is { } boardId ? JsonValue.Create(boardId) : request.Board is { } name ? JsonValue.Create(name) : null;
         if (reference is null) return null;
         var board = await boards.FindAsync(reference, ct);
         if (board is null || !board.IsEnabled) throw HttpException.BadRequest("Choose a board that is switched on");
         return board;
     }
 
-    public async Task<int> CreateAsync(Body body, CancellationToken ct = default)
+    public async Task<int> CreateAsync(ClassRequestDto request, CancellationToken ct = default)
     {
         var cls = new SchoolClass();
-        Apply(body, cls);
-        var board = await ResolveBoardAsync(body, ct) ?? await boards.OfClassAsync(new SchoolClass(), ct)
+        Apply(request, cls);
+        var board = await ResolveBoardAsync(request, ct) ?? await boards.OfClassAsync(new SchoolClass(), ct)
             ?? throw HttpException.BadRequest("Add a board first");
         cls.BoardId = board.Id;
         cls.Board = board.Name;
@@ -79,17 +82,17 @@ public sealed partial class ClassService(
         return cls.Id;
     }
 
-    public async Task<bool> UpdateAsync(int id, Body body, CancellationToken ct = default)
+    public async Task<bool> UpdateAsync(int id, ClassRequestDto request, CancellationToken ct = default)
     {
         var cls = await classes.FindAsync(id, ct);
         if (cls is null) return false;
-        var board = await ResolveBoardAsync(body, ct);
+        var board = await ResolveBoardAsync(request, ct);
         // a class that already has exams keeps its board: switching would mix two boards' records in one class
         if (board is not null && board.Id != cls.BoardId && await classes.HasExamsAsync(id, ct))
             throw HttpException.BadRequest("This class already has exams, so its board cannot be changed. Create a new class for the other board");
-        Apply(body, cls);
+        Apply(request, cls);
         if (board is not null) (cls.BoardId, cls.Board) = (board.Id, board.Name);
-        if (body.Has("classTeacherId")) await CheckTeacherAsync(cls.ClassTeacherId, ct);
+        if (request.ClassTeacherId is not null) await CheckTeacherAsync(cls.ClassTeacherId, ct);
         await unitOfWork.SaveChangesAsync(ct);
         return true;
     }

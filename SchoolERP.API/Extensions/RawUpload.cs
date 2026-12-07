@@ -40,6 +40,15 @@ public static class RawUpload
         return escaped.ToString();
     }
 
+    /// <summary>Sends a private file as a download (the LMS files): never cached, no type sniffing by the browser.</summary>
+    public static IResult Attachment(HttpResponse response, FilesService.Download file)
+    {
+        response.Headers.ContentDisposition = $"attachment; filename*=UTF-8''{EncodeUriComponent(file.OriginalName)}";
+        response.Headers.XContentTypeOptions = "nosniff";
+        response.Headers.CacheControl = "private, no-store";
+        return Results.Bytes(file.Bytes, file.MimeType);
+    }
+
     /// <summary>Sends a stored file inline, with no type sniffing by the browser.</summary>
     public static IResult File(HttpResponse response, FilesService.Download file, string cacheControl)
     {

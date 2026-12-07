@@ -4,6 +4,7 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Academics;
@@ -36,31 +37,31 @@ public sealed class SyllabusService(ISyllabusRepository syllabus, ISyllabusQuery
             })
             .ToList();
 
-    private static void CheckStatus(Body body)
+    private static void CheckStatus(string? status)
     {
-        if (body.Truthy("status") && !Statuses.Contains(body.Str("status"))) throw HttpException.BadRequest("Status is invalid");
+        if (!string.IsNullOrEmpty(status) && !Statuses.Contains(status)) throw HttpException.BadRequest("Status is invalid");
     }
 
-    public async Task<int> CreateAsync(Body body, CancellationToken ct = default)
+    public async Task<int> CreateAsync(SyllabusTopicRequestDto request, CancellationToken ct = default)
     {
-        if (!body.Truthy("classId") || !body.Truthy("subjectId") || body.IsBlankTrimmed("title"))
+        if (request.ClassId is null or 0 || request.SubjectId is null or 0 || string.IsNullOrWhiteSpace(request.Title))
             throw HttpException.BadRequest("Class, subject and title are required");
-        CheckStatus(body);
+        CheckStatus(request.Status);
         var topic = new SyllabusTopic();
-        CrudService.Apply(body, Fields, topic);
+        CrudService.Apply(request, Fields, topic);
         syllabus.Add(topic);
         await unitOfWork.SaveChangesAsync(ct);
         return topic.Id;
     }
 
     /// <summary>Completing a topic stamps the date; moving it back clears the stamp.</summary>
-    public async Task UpdateAsync(int id, Body body, CancellationToken ct = default)
+    public async Task UpdateAsync(int id, SyllabusTopicRequestDto request, CancellationToken ct = default)
     {
         var topic = await syllabus.FindAsync(id, ct) ?? throw HttpException.NotFound("Topic not found");
-        CheckStatus(body);
+        CheckStatus(request.Status);
         var wasCompleted = topic.Status == "completed";
-        CrudService.Apply(body, Fields, topic);
-        if (body.Truthy("status"))
+        CrudService.Apply(request, Fields, topic);
+        if (!string.IsNullOrEmpty(request.Status))
         {
             if (topic.Status == "completed") { if (!wasCompleted) topic.CompletedOn = Clock.Today(); }
             else topic.CompletedOn = null;

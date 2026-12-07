@@ -10,7 +10,7 @@ namespace SchoolERP.API.Controllers;
 /// route, the writable <see cref="Fields"/>, and overrides <see cref="ListAsync"/> when the list needs joined data.
 /// </summary>
 [ApiController]
-public abstract class CrudController<T, TRequest>(ICrudService<T> crud) : ControllerBase where T : class, new()
+public abstract class CrudController<T, TRequest>(ICrudService<T> crud) : ControllerBase where T : class, new() where TRequest : class
 {
     protected ICrudService<T> Crud => crud;
 
@@ -37,14 +37,14 @@ public abstract class CrudController<T, TRequest>(ICrudService<T> crud) : Contro
     public async Task<IActionResult> Create([FromBody] TRequest request, CancellationToken ct)
     {
         CheckWrite();
-        return StatusCode(201, new { id = await crud.CreateAsync(RequestDtoMapper.ToBody(request), Fields, ct) });
+        return StatusCode(201, new { id = await crud.CreateAsync(request, Fields, ct) });
     }
 
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, [FromBody] TRequest request, CancellationToken ct)
     {
         CheckWrite();
-        return await crud.UpdateAsync(id, RequestDtoMapper.ToBody(request), Fields, ct) ? Ok(new { ok = true }) : NotFound(new { error = "Not found" });
+        return await crud.UpdateAsync(id, request, Fields, ct) ? Ok(new { ok = true }) : NotFound(new { error = "Not found" });
     }
 
     /// <summary>What DELETE /:id does; a plain delete unless overridden (a missing row is not an error).</summary>

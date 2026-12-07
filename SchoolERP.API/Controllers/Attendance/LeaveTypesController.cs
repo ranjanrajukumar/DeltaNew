@@ -1,15 +1,14 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
 using SchoolERP.API.Filters;
 using SchoolERP.Application.Common.Exceptions;
-using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Modules.Attendance;
 using SchoolERP.Application.Modules.Leave;
 using SchoolERP.Application.Modules.Messaging;
+using SchoolERP.Contracts.DTOs.Attendance;
 
 namespace SchoolERP.API.Controllers;
 
@@ -33,16 +32,18 @@ public sealed class LeaveTypesController(ILeaveTypesService types, ICurrentUser 
         return Ok(await types.BalancesAsync(kind, y, ct));
     }
 
+    /// <summary>{ name, appliesTo: staff|student|both, approver?, paid?, yearlyDays?, autoApproveDays?, active? }</summary>
     [HttpPost]
     [RequireRole("admin")]
-    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        StatusCode(201, new { id = await types.CreateAsync(new Body(json), ct) });
+    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LeaveTypeRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await types.CreateAsync(request.OrEmpty(), ct) });
 
+    /// <summary>{ name, appliesTo, approver?, paid?, yearlyDays?, autoApproveDays?, active? }: replaces the type's settings.</summary>
     [HttpPut("{id:int}")]
     [RequireRole("admin")]
-    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LeaveTypeRequestDto? request, CancellationToken ct)
     {
-        await types.UpdateAsync(id, new Body(json), ct);
+        await types.UpdateAsync(id, request.OrEmpty(), ct);
         return Ok(new { ok = true });
     }
 

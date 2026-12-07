@@ -6,6 +6,7 @@ using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Domain.Entities;
+using SchoolERP.Contracts.DTOs.Timetable;
 
 namespace SchoolERP.Application.Modules.Academics;
 
@@ -69,22 +70,20 @@ public sealed class SchedulingService(
         };
     }
 
-    public async Task<int> CreateBookingAsync(JsonObject? json, CancellationToken ct = default)
+    public async Task<int> CreateBookingAsync(RoomBookingRequestDto request, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        var roomId = b.Int("roomId");
+        var roomId = request.RoomId;
         if (roomId is null || !await rooms.ExistsAsync(roomId.Value, ct)) throw HttpException.NotFound("Room not found");
-        if (b.Num("period") is not { } pn || pn != Math.Floor(pn) || pn < 1 || pn > Periods) throw HttpException.BadRequest($"Period must be 1 to {Periods}");
-        var p = (int)pn;
-        if (b.IsBlankTrimmed("purpose")) throw HttpException.BadRequest("Purpose is required");
-        if (!b.Truthy("date") || string.CompareOrdinal(b.Str("date"), Clock.TodayText()) < 0) throw HttpException.BadRequest("Choose today or a later date");
-        var date = b.Date("date");
+        if (request.Period is not { } p || p < 1 || p > Periods) throw HttpException.BadRequest($"Period must be 1 to {Periods}");
+        if (string.IsNullOrWhiteSpace(request.Purpose)) throw HttpException.BadRequest("Purpose is required");
+        if (request.Date is not { } day0 || day0 < Clock.Today()) throw HttpException.BadRequest("Choose today or a later date");
+        DateOnly? date = day0;
         var day = Weekday(date);
         var lesson = await timetable.LessonInRoomAsync(roomId.Value, day, p, ct);
         if (lesson is not null) throw HttpException.Conflict($"The room is used by {ClassNameOf(lesson.SchoolClass)} in that period");
         if (await rooms.IsBookedAsync(roomId.Value, date, p, ct))
             throw HttpException.Conflict("The room is already booked for that period");
-        var booking = new RoomBooking { RoomId = roomId.Value, Date = date!.Value, Period = p, Purpose = b.Trimmed("purpose"), BookedByName = user.Name };
+        var booking = new RoomBooking { RoomId = roomId.Value, Date = date!.Value, Period = p, Purpose = request.Purpose.Trim(), BookedByName = user.Name };
         rooms.AddBooking(booking);
         await unitOfWork.SaveChangesAsync(ct);
         return booking.Id;
@@ -141,16 +140,15 @@ public sealed class SchedulingService(
         }).ToList();
     }
 
-    public async Task<int> AssignSubstituteAsync(JsonObject? json, CancellationToken ct = default)
+    public async Task<int> AssignSubstituteAsync(SubstitutionRequestDto request, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        var slotId = b.Int("slotId");
+        var slotId = request.SlotId;
         var slot = slotId is null ? null : await timetable.GetAsync(slotId.Value, ct);
         if (slot is null) throw HttpException.NotFound("Timetable period not found");
-        if (!b.Truthy("date") || string.CompareOrdinal(b.Str("date"), Clock.TodayText()) < 0) throw HttpException.BadRequest("Choose today or a later date");
-        var date = b.Date("date");
+        if (request.Date is not { } day0 || day0 < Clock.Today()) throw HttpException.BadRequest("Choose today or a later date");
+        DateOnly? date = day0;
         if (Weekday(date) != slot.Day) throw HttpException.BadRequest("That period is not taught on that day of the week");
-        var substituteId = b.Num("substituteId");
+        var substituteId = request.SubstituteId;
         if (substituteId == slot.StaffId) throw HttpException.BadRequest("The usual teacher cannot cover their own period");
         if (await substitutions.SlotCoveredAsync(slot.Id, date, ct))
             throw HttpException.Conflict("This period already has cover; remove it first");
@@ -159,8 +157,8 @@ public sealed class SchedulingService(
             throw HttpException.Conflict("That teacher is not free in this period (lesson, other cover, or on leave)");
         var row = new Substitution
         {
-            SlotId = slot.Id, Date = date!.Value, SubstituteId = (int)substituteId!.Value,
-            Reason = b.Truthy("reason") ? b.Str("reason") : null, CreatedByName = user.Name,
+            SlotId = slot.Id, Date = date!.Value, SubstituteId = substituteId!.Value,
+            Reason = string.IsNullOrEmpty(request.Reason) ? null : request.Reason, CreatedByName = user.Name,
         };
         substitutions.Add(row);
         await unitOfWork.SaveChangesAsync(ct);

@@ -1,11 +1,11 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using SchoolERP.API.Extensions;
 using SchoolERP.Application.Common.Exceptions;
-using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Modules.Students;
+using SchoolERP.Contracts.DTOs.Students;
 
 namespace SchoolERP.API.Controllers;
 
@@ -37,15 +37,10 @@ public sealed class StudentsController(IStudentsService students, ISubjectMapSer
     [HttpGet("{id:int}/subjects")]
     public async Task<IActionResult> Subjects(int id, CancellationToken ct) => Ok(await subjectMap.StudentSubjectsAsync(id, ct));
 
+    /// <summary>{ classSubjectIds: [] }: replaces the electives a student takes.</summary>
     [HttpPut("{id:int}/electives")]
-    public async Task<IActionResult> Electives(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
-    {
-        var ids = (json?["classSubjectIds"] as JsonArray ?? [])
-            .Select(Body.AsNumber)
-            .Where(n => n is { } d && d == Math.Floor(d))
-            .Select(n => (int)n!.Value);
-        return Ok(new { saved = await subjectMap.SetStudentElectivesAsync(id, ids, ct) });
-    }
+    public async Task<IActionResult> Electives(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StudentElectivesRequestDto? request, CancellationToken ct) =>
+        Ok(new { saved = await subjectMap.SetStudentElectivesAsync(id, request?.ClassSubjectIds ?? [], ct) });
 
     /// <summary>One student's full record, with the registration details kept beside it.</summary>
     [HttpGet("{id:int}")]
@@ -57,19 +52,19 @@ public sealed class StudentsController(IStudentsService students, ISubjectMapSer
     /// billFees bills the class fee structure.
     /// </summary>
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StudentRequestDto? request, CancellationToken ct)
     {
-        var body = new Body(json);
+        var body = request.OrEmpty();
         var errors = await students.ValidateAsync(body, partial: false, admissionNoAuto: true, ct);
         if (errors.Count > 0) throw HttpException.Invalid(errors);
-        return StatusCode(201, await students.CreateAsync(body, IsTruthy(body, "allowDuplicate"), IsTruthy(body, "billFees"), ct));
+        return StatusCode(201, await students.CreateAsync(body, ct));
     }
 
-    /// <summary>Update a student; only the fields sent change.</summary>
+    /// <summary>Update a student; only the fields sent change. allowCrossBoard confirms a move to a class of another board.</summary>
     [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StudentRequestDto? request, CancellationToken ct)
     {
-        var body = new Body(json);
+        var body = request.OrEmpty();
         var errors = await students.ValidateAsync(body, partial: true, ct: ct);
         if (errors.Count > 0) throw HttpException.Invalid(errors);
         return await students.UpdateAsync(id, body, ct) ? Ok(new { ok = true }) : NotFound(new { error = "Student not found" });
@@ -79,14 +74,4 @@ public sealed class StudentsController(IStudentsService students, ISubjectMapSer
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken ct) =>
         await students.DeleteAsync(id, ct) ? Ok(new { ok = true }) : NotFound(new { error = "Student not found" });
-
-    /// <summary>JavaScript's Boolean(value): false for missing, null, false, 0, "" â€” true for anything else.</summary>
-    private static bool IsTruthy(Body body, string key) => body.Raw(key) switch
-    {
-        null => false,
-        JsonValue v when v.TryGetValue<bool>(out var b) => b,
-        JsonValue v when v.TryGetValue<double>(out var d) => d != 0 && !double.IsNaN(d),
-        JsonValue v when v.TryGetValue<string>(out var s) => s != "",
-        _ => true,
-    };
 }

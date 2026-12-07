@@ -8,8 +8,8 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Academics;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Academics;
+using SchoolERP.Contracts.DTOs.Common;
 
 namespace SchoolERP.API.Controllers;
 
@@ -27,13 +27,13 @@ public sealed class SyllabusController(ISyllabusService syllabus) : ControllerBa
     public async Task<IActionResult> Progress(CancellationToken ct) => Ok(await syllabus.ProgressAsync(ct));
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] SyllabusTopicRequestDto request, CancellationToken ct) =>
-        StatusCode(201, new { id = await syllabus.CreateAsync(RequestDtoMapper.ToBody(request), ct) });
+    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SyllabusTopicRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await syllabus.CreateAsync(request.OrEmpty(), ct) });
 
     [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(int id, [FromBody] SyllabusTopicRequestDto request, CancellationToken ct)
+    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SyllabusTopicRequestDto? request, CancellationToken ct)
     {
-        await syllabus.UpdateAsync(id, RequestDtoMapper.ToBody(request), ct);
+        await syllabus.UpdateAsync(id, request.OrEmpty(), ct);
         return Ok(new { ok = true });
     }
 

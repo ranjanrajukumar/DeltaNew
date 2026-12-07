@@ -8,6 +8,7 @@ using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Modules.Boards;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Domain.Entities;
+using SchoolERP.Contracts.DTOs.Timetable;
 
 namespace SchoolERP.Application.Modules.Academics;
 
@@ -73,18 +74,18 @@ public sealed partial class TimetableService(
     /// Saves the bell times ([{ period, label, kind: class|break, start, end }], numbered 1, 2, 3 ... in time order, not
     /// overlapping). A row that already holds timetable slots cannot be removed or turned into a break.
     /// </summary>
-    public async Task<JsonArray> SavePeriodsAsync(JsonNode? body, string? boardName, CancellationToken ct = default)
+    public async Task<JsonArray> SavePeriodsAsync(IReadOnlyList<BellPeriodRequestDto?>? periods, string? boardName, CancellationToken ct = default)
     {
-        if (body is not JsonArray { Count: > 0 and <= 12 } list) throw HttpException.BadRequest("Send between 1 and 12 periods");
-        var clean = list.Select(n => new Body(n as JsonObject)).Select(b =>
+        if (periods is not { Count: > 0 and <= 12 }) throw HttpException.BadRequest("Send between 1 and 12 periods");
+        var clean = periods.Select(b =>
         {
-            var label = b.Trimmed("label");
+            var label = (b?.Label ?? "").Trim();
             return new Bell(
-                b.Num("period") is { } p && p == Math.Floor(p) ? (int)p : -1,
+                b?.Period ?? -1,
                 label.Length > 30 ? label[..30] : label,
-                b.Str("kind") == "break" ? "break" : "class",
-                b.Str("start") ?? "",
-                b.Str("end") ?? "");
+                b?.Kind == "break" ? "break" : "class",
+                b?.Start ?? "",
+                b?.End ?? "");
         }).OrderBy(p => p.Period).ToList();
         for (var i = 0; i < clean.Count; i++)
         {
@@ -122,19 +123,17 @@ public sealed partial class TimetableService(
         .Cast<object>().ToList();
 
     /// <summary>{ staffId, blocked: [{ day, period }] } replaces the teacher's blocked periods. Periods they already teach are refused.</summary>
-    public async Task<int> SaveAvailabilityAsync(JsonObject? json, CancellationToken ct = default)
+    public async Task<int> SaveAvailabilityAsync(TeacherAvailabilityRequestDto request, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        if (!b.Truthy("staffId") || json?["blocked"] is not JsonArray blockedNode) throw HttpException.BadRequest("staffId and blocked are required");
-        var staffId = b.Int("staffId");
-        if (staffId is null || !await timetable.StaffExistsAsync(staffId.Value, ct)) throw HttpException.BadRequest("Teacher not found");
+        if (request.StaffId is null or 0 || request.Blocked is not { } blockedList) throw HttpException.BadRequest("staffId and blocked are required");
+        var staffId = request.StaffId;
+        if (!await timetable.StaffExistsAsync(staffId.Value, ct)) throw HttpException.BadRequest("Teacher not found");
         var clean = new List<(double Day, double Period)>();
         var seen = new HashSet<string>();
-        foreach (var n in blockedNode)
+        foreach (var x in blockedList)
         {
-            var x = new Body(n as JsonObject);
-            var key = $"{x.Str("day")}|{x.Str("period")}";
-            var entry = (x.Num("day") ?? double.NaN, x.Num("period") ?? double.NaN);
+            var key = $"{x?.Day}|{x?.Period}";
+            var entry = ((double?)x?.Day ?? double.NaN, (double?)x?.Period ?? double.NaN);
             if (seen.Add(key)) clean.Add(entry); // a Map keyed by day|period: one entry per pair
         }
         if (clean.Any(c => !(c.Day >= 1 && c.Day <= 7 && c.Period >= 1 && c.Period <= 12)))
@@ -157,16 +156,14 @@ public sealed partial class TimetableService(
     /// Fills the week of the chosen classes (all when none are sent) from each class's subjects, periods per week and teacher.
     /// replace=false keeps what is already placed and only fills the gaps. Nothing is saved if the request is invalid.
     /// </summary>
-    public async Task<object> GenerateAsync(JsonObject? json, CancellationToken ct = default)
+    public async Task<object> GenerateAsync(TimetableGenerateRequestDto request, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        var replace = !(b.Raw("replace") is JsonValue rv && rv.TryGetValue<bool>(out var r) && !r);
-        var days = (json?["days"] is JsonArray { Count: > 0 } d ? d.Select(n => Body.AsNumber(n) ?? double.NaN) : [1, 2, 3, 4, 5, 6])
-            .Where(x => x >= 1 && x <= 7).Select(x => (int)x).ToList();
+        var replace = request.Replace != false;
+        var days = (request.Days is { Count: > 0 } d ? d : [1, 2, 3, 4, 5, 6]).Where(x => x >= 1 && x <= 7).ToList();
         if (days.Count == 0) throw HttpException.BadRequest("Choose at least one working day");
-        var maxTeacherPerDay = (int)Math.Min(Math.Max(b.Num("maxTeacherPerDay") is { } m and not 0 && !double.IsNaN(m) ? m : 6, 1), 12);
+        var maxTeacherPerDay = Math.Min(Math.Max(request.MaxTeacherPerDay is { } m and not 0 ? m : 6, 1), 12);
 
-        var wanted = json?["classIds"] is JsonArray w ? w.Select(n => Body.AsNumber(n) is { } x ? (int)x : 0).ToList() : [];
+        var wanted = request.ClassIds ?? [];
         var classes = await classRepository.ListByIdsAsync(wanted, ct);
         if (classes.Count == 0) throw HttpException.BadRequest("No classes to generate for");
         var classIds = classes.Select(c => c.Id).ToList();
@@ -268,22 +265,19 @@ public sealed partial class TimetableService(
     }
 
     /// <summary>Places a subject in a class period; re-saving the same class/day/period replaces it.</summary>
-    public async Task PlaceAsync(JsonObject? json, CancellationToken ct = default)
+    public async Task PlaceAsync(TimetableSlotRequestDto request, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        var classId = b.Truthy("classId") ? b.Int("classId") : null;
+        var classId = request.ClassId is 0 ? null : request.ClassId;
         var owner = classId is { } cid ? await timetable.ClassBoardAsync(cid, ct) : null;
-        var period = b.Num("period");
+        var period = request.Period;
         var bell = Bells(await LoadBellsAsync(owner, ct)).FirstOrDefault(p => p.Period == period);
         if (bell is null) throw HttpException.BadRequest("That period is not in the school day. Add it under Period times first");
         if (bell.Kind == "break") throw HttpException.BadRequest($"{bell.Label} is a break, so no subject can be placed in it");
-        int? staffId = b.Truthy("staffId") ? b.Int("staffId") : null;
-        int? roomId = b.Truthy("roomId") ? b.Int("roomId") : null;
-        if (!b.Truthy("classId") || !b.Truthy("day") || !b.Truthy("period") || !b.Truthy("subjectId"))
+        int? staffId = request.StaffId is 0 ? null : request.StaffId;
+        int? roomId = request.RoomId is 0 ? null : request.RoomId;
+        if (classId is null || request.Day is not { } day || day == 0 || request.SubjectId is not { } subjectId || subjectId == 0)
             throw HttpException.BadRequest("Class, day, period and subject are required");
-        var day = b.Int("day") ?? throw HttpException.BadRequest("Invalid value in the request");
         var p = bell.Period;
-        var subjectId = b.Int("subjectId") ?? throw HttpException.BadRequest("Invalid value in the request");
 
         if (staffId is { } sid)
         {

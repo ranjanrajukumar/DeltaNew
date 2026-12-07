@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
@@ -9,7 +8,8 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Files;
 using SchoolERP.Application.Modules.HR;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Common;
+using SchoolERP.Contracts.DTOs.HR;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.API.Controllers;
@@ -24,9 +24,9 @@ public sealed class PayrollController(IPayrollService payroll) : ControllerBase
 
     /// <summary>{ basic, allowances, deductions }</summary>
     [HttpPut("salaries/{staffId:int}")]
-    public async Task<IActionResult> SaveSalary(int staffId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> SaveSalary(int staffId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SalaryRequestDto? request, CancellationToken ct)
     {
-        await payroll.SaveSalaryAsync(staffId, new Body(json), ct);
+        await payroll.SaveSalaryAsync(staffId, request.OrEmpty(), ct);
         return Ok(new { ok = true });
     }
 
@@ -36,8 +36,8 @@ public sealed class PayrollController(IPayrollService payroll) : ControllerBase
 
     /// <summary>{ month }: a draft payslip for each active staff member with salary terms.</summary>
     [HttpPost("generate")]
-    public async Task<IActionResult> Generate([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        Ok(await payroll.GenerateAsync(new Body(json).Str("month"), ct));
+    public async Task<IActionResult> Generate([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] PayrollGenerateRequestDto? request, CancellationToken ct) =>
+        Ok(await payroll.GenerateAsync(request?.Month, ct));
 
     [HttpPost("payslips/{id:int}/pay")]
     [RequireRole("admin")]

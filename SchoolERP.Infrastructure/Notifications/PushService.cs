@@ -12,6 +12,7 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
+using SchoolERP.Contracts.DTOs.Messaging;
 using SchoolERP.Domain.Entities;
 using WebPushSubscription = Lib.Net.Http.WebPush.PushSubscription;
 using SubscriptionRow = SchoolERP.Domain.Entities.PushSubscription;
@@ -101,13 +102,12 @@ public sealed partial class PushService(
 
     public async Task<string> PublicKeyAsync(CancellationToken ct = default) => (await VapidAsync(ct)).PublicKey;
 
-    public async Task SubscribeAsync(int userId, JsonObject? subscription, string? userAgent, CancellationToken ct = default)
+    public async Task SubscribeAsync(int userId, PushSubscribeRequestDto subscription, string? userAgent, CancellationToken ct = default)
     {
-        var endpoint = Body.AsString(subscription?["endpoint"]) ?? "";
+        var endpoint = subscription.Endpoint ?? "";
         if (!HttpsUrl().IsMatch(endpoint) || endpoint.Length > 500) throw HttpException.BadRequest("Invalid subscription");
-        var keys = subscription?["keys"] as JsonObject;
-        var p256dh = Body.AsString(keys?["p256dh"]);
-        var auth = Body.AsString(keys?["auth"]);
+        var p256dh = subscription.Keys?.P256dh;
+        var auth = subscription.Keys?.Auth;
         if (string.IsNullOrEmpty(p256dh) || string.IsNullOrEmpty(auth)) throw HttpException.BadRequest("Invalid subscription");
         // one endpoint belongs to one person: a shared computer signing in as someone else takes the endpoint over
         var row = await subscriptions.FindByEndpointAsync(endpoint, ct);
@@ -195,23 +195,22 @@ public sealed partial class PushService(
         return new { people = ids.Count, devices };
     }
 
-    public async Task<object> SendAsync(JsonObject? json, CancellationToken ct = default)
+    public async Task<object> SendAsync(PushSendRequestDto request, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        var audience = b.Str("audience");
+        var audience = request.Audience;
         var roles = RolesOf(audience); // validates the audience first
-        var heading = b.Trimmed("title");
-        var text = b.Trimmed("body");
+        var heading = (request.Title ?? "").Trim();
+        var text = (request.Body ?? "").Trim();
         if (heading == "" || text == "") throw HttpException.BadRequest("A title and a message are required");
         if (heading.Length > MaxTitle) throw HttpException.BadRequest($"The title is limited to {MaxTitle} characters");
         if (text.Length > MaxBody) throw HttpException.BadRequest($"The message is limited to {MaxBody} characters");
-        var url = b.Str("url");
-        if (b.Truthy("url") && !url!.StartsWith('/')) throw HttpException.BadRequest("The link must be a page of this site, starting with /");
+        var url = string.IsNullOrEmpty(request.Url) ? null : request.Url;
+        if (url is not null && !url.StartsWith('/')) throw HttpException.BadRequest("The link must be a page of this site, starting with /");
         var client = await ClientAsync(ct);
 
         var ids = await users.IdsWithRolesAsync(roles, ct);
         var subs = await subscriptions.ListOfUsersAsync(ids, ct);
-        var payload = JsonSerializer.Serialize(new { title = heading, body = text, url = b.Truthy("url") ? url : "/" });
+        var payload = JsonSerializer.Serialize(new { title = heading, body = text, url = url ?? "/" });
         int delivered = 0, failed = 0, removed = 0;
         foreach (var chunk in subs.Chunk(Batch))
         {

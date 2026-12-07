@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using SchoolERP.Application.Common.Helpers;
+using SchoolERP.Contracts.DTOs.Academics;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Interfaces.Services;
@@ -9,9 +10,9 @@ public interface IOnlineClassService
 {
     Task<List<JsonObject>> ListAsync(int? classId, string? when, CancellationToken ct = default);
 
-    Task<int> CreateAsync(JsonObject? body, CancellationToken ct = default);
+    Task<int> CreateAsync(OnlineClassRequestDto request, CancellationToken ct = default);
 
-    Task UpdateAsync(int id, JsonObject? body, CancellationToken ct = default);
+    Task UpdateAsync(int id, OnlineClassRequestDto request, CancellationToken ct = default);
 
     Task DeleteAsync(int id, CancellationToken ct = default);
 }

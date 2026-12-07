@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
@@ -9,7 +8,8 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Files;
 using SchoolERP.Application.Modules.HR;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Common;
+using SchoolERP.Contracts.DTOs.HR;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.API.Controllers;
@@ -50,18 +50,18 @@ public sealed class HrController(IHrService hr, IStaffService staff, ICurrentUse
     public async Task<IActionResult> Monthly([FromQuery] string? month, [FromQuery] string? category, CancellationToken ct) =>
         Ok(await hr.StaffMonthlyAsync(month, category, ct));
 
-    /// <summary>{ month, changes: [{ id, date, status }] }</summary>
+    /// <summary>{ month, changes: [{ id, date, status, note? }] }</summary>
     [HttpPost("attendance/monthly")]
     [RequireRole("admin")]
-    public async Task<IActionResult> SaveMonthly([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        Ok(await hr.SaveStaffMonthlyAsync(json, ct));
+    public async Task<IActionResult> SaveMonthly([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StaffMonthlyAttendanceRequestDto? request, CancellationToken ct) =>
+        Ok(await hr.SaveStaffMonthlyAsync(request.OrEmpty(), ct));
 
     /// <summary>{ date, records: [{ staffId, status }] }</summary>
     [HttpPost("attendance")]
     [RequireRole("admin")]
-    public async Task<IActionResult> SaveAttendance([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> SaveAttendance([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StaffAttendanceRequestDto? request, CancellationToken ct)
     {
-        await hr.SaveAttendanceAsync(new Body(json).Str("date"), HrService.ReadMarks(json?["records"]), ct);
+        await hr.SaveAttendanceAsync(request.OrEmpty(), ct);
         return Ok(new { ok = true });
     }
 
@@ -84,29 +84,31 @@ public sealed class HrController(IHrService hr, IStaffService staff, ICurrentUse
     public async Task<IActionResult> Balance(int staffId, [FromQuery] string? year, CancellationToken ct) =>
         Ok(await hr.LeaveBalanceAsync(staffId, QueryValue.Id(year), ct));
 
-    /// <summary>A teacher can only apply for themselves; the leave type's rules decide approval.</summary>
+    /// <summary>{ staffId, leaveTypeId, fromDate, toDate, dayPart?, fromTime?, toTime?, reason? }: a teacher can only apply for themselves; the leave type's rules decide approval.</summary>
     [HttpPost("leaves")]
     [RequireRole("admin", "teacher")]
-    public async Task<IActionResult> Apply([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> Apply([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StaffLeaveRequestDto? request, CancellationToken ct)
     {
-        var body = json ?? [];
-        if (user.Role != "admin") body["staffId"] = OwnStaffId;
-        return StatusCode(201, await hr.ApplyLeaveAsync(new Body(body), ct));
+        var leave = request.OrEmpty();
+        if (user.Role != "admin") leave = leave with { StaffId = OwnStaffId };
+        return StatusCode(201, await hr.ApplyLeaveAsync(leave, ct));
     }
 
+    /// <summary>{ remarks? }</summary>
     [HttpPost("leaves/{id:int}/approve")]
     [RequireRole("admin", "teacher")]
-    public async Task<IActionResult> Approve(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> Approve(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StaffLeaveDecisionRequestDto? request, CancellationToken ct)
     {
-        await hr.DecideLeaveAsync(id, "approved", new Body(json).Str("remarks"), Me, ct);
+        await hr.DecideLeaveAsync(id, "approved", request?.Remarks, Me, ct);
         return Ok(new { ok = true });
     }
 
+    /// <summary>{ remarks? }</summary>
     [HttpPost("leaves/{id:int}/reject")]
     [RequireRole("admin", "teacher")]
-    public async Task<IActionResult> Reject(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct)
+    public async Task<IActionResult> Reject(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] StaffLeaveDecisionRequestDto? request, CancellationToken ct)
     {
-        await hr.DecideLeaveAsync(id, "rejected", new Body(json).Str("remarks"), Me, ct);
+        await hr.DecideLeaveAsync(id, "rejected", request?.Remarks, Me, ct);
         return Ok(new { ok = true });
     }
 

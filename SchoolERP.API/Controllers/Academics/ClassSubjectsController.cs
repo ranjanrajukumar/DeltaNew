@@ -1,15 +1,13 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Common.Exceptions;
-using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Academics;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Academics;
+using SchoolERP.Contracts.DTOs.Common;
 
 namespace SchoolERP.API.Controllers;
 
@@ -34,17 +32,17 @@ public sealed class ClassSubjectsController(IClassSubjectService classSubjects, 
 
     /// <summary>{ classIds?: [] }: gives each class its board's default subjects and periods per week.</summary>
     [HttpPost("apply-template")]
-    public async Task<IActionResult> ApplyTemplate([FromBody] ClassElectiveTemplateRequestDto request, CancellationToken ct) =>
-        Ok(await classSubjects.ApplyTemplateAsync(RequestDtoMapper.ToJson(request)["classIds"], ct));
+    public async Task<IActionResult> ApplyTemplate([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ClassElectiveTemplateRequestDto? request, CancellationToken ct) =>
+        Ok(await classSubjects.ApplyTemplateAsync(request?.ClassIds, ct));
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] ClassSubjectRequestDto request, CancellationToken ct) =>
-        StatusCode(201, new { id = await classSubjects.CreateAsync(RequestDtoMapper.ToBody(request), ct) });
+    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ClassSubjectRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await classSubjects.CreateAsync(request.OrEmpty(), ct) });
 
     [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(int id, [FromBody] ClassSubjectRequestDto request, CancellationToken ct)
+    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ClassSubjectRequestDto? request, CancellationToken ct)
     {
-        await classSubjects.UpdateAsync(id, RequestDtoMapper.ToBody(request), ct);
+        await classSubjects.UpdateAsync(id, request.OrEmpty(), ct);
         return Ok(new { ok = true });
     }
 

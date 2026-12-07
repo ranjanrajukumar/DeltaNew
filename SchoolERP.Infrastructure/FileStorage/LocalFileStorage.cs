@@ -29,6 +29,14 @@ public sealed class LocalFileStorage(IConfiguration configuration) : IFileStorag
         }
     }
 
+    public async Task WriteAsync(string storedName, byte[] bytes, CancellationToken ct = default)
+    {
+        var path = PathOf(storedName) ?? throw new ArgumentException("The stored name leaves the upload folder", nameof(storedName));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await file.WriteAsync(bytes, ct);
+    }
+
     public Task RemoveAsync(IEnumerable<string> storedNames, CancellationToken ct = default)
     {
         foreach (var name in storedNames)

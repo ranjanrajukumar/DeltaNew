@@ -1,15 +1,13 @@
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SchoolERP.API.Extensions;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Common.Exceptions;
-using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
 using SchoolERP.Application.Modules.Academics;
 using SchoolERP.Domain.Entities;
-using SchoolERP.Contracts.Academics;
-using SchoolERP.Contracts.Common;
+using SchoolERP.Contracts.DTOs.Academics;
+using SchoolERP.Contracts.DTOs.Common;
 
 namespace SchoolERP.API.Controllers;
 
@@ -23,13 +21,13 @@ public sealed class HomeworkController(IHomeworkService homework) : ControllerBa
         Ok(await homework.ListAsync(QueryValue.Id(classId), QueryValue.Id(subjectId), ct));
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] HomeworkRequestDto request, CancellationToken ct) =>
-        StatusCode(201, new { id = await homework.CreateAsync(RequestDtoMapper.ToBody(request), ct) });
+    public async Task<IActionResult> Create([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] HomeworkRequestDto? request, CancellationToken ct) =>
+        StatusCode(201, new { id = await homework.CreateAsync(request.OrEmpty(), ct) });
 
     [HttpPut("{id:int}")]
-    public async Task<IActionResult> Update(int id, [FromBody] HomeworkRequestDto request, CancellationToken ct)
+    public async Task<IActionResult> Update(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] HomeworkRequestDto? request, CancellationToken ct)
     {
-        await homework.UpdateAsync(id, RequestDtoMapper.ToBody(request), ct);
+        await homework.UpdateAsync(id, request.OrEmpty(), ct);
         return Ok(new { ok = true });
     }
 
@@ -45,6 +43,6 @@ public sealed class HomeworkController(IHomeworkService homework) : ControllerBa
 
     /// <summary>{ records: [{ studentId, status, marks?, remarks? }] }</summary>
     [HttpPost("{id:int}/submissions")]
-    public async Task<IActionResult> SaveSubmissions(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonObject? json, CancellationToken ct) =>
-        Ok(new { saved = await homework.SaveSubmissionsAsync(id, json?["records"], ct) });
+    public async Task<IActionResult> SaveSubmissions(int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] HomeworkSubmissionsRequestDto? request, CancellationToken ct) =>
+        Ok(new { saved = await homework.SaveSubmissionsAsync(id, request?.Records, ct) });
 }

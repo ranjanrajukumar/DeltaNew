@@ -1,5 +1,5 @@
 using System.Text.Json.Nodes;
-using SchoolERP.Application.Common.Helpers;
+using SchoolERP.Contracts.DTOs.Exams;
 using SchoolERP.Application.Modules.Exams;
 using SchoolERP.Domain.Entities;
 
@@ -10,9 +10,9 @@ public interface IExamsService
 {
     Task<List<JsonObject>> ListAsync(CancellationToken ct = default);
 
-    Task<int> CreateAsync(Body body, CancellationToken ct = default);
+    Task<int> CreateAsync(ExamRequestDto request, CancellationToken ct = default);
 
-    Task UpdateAsync(int id, Body body, CancellationToken ct = default);
+    Task UpdateAsync(int id, ExamRequestDto request, CancellationToken ct = default);
 
     Task DeleteAsync(int id, CancellationToken ct = default);
 
@@ -26,7 +26,7 @@ public interface IExamsService
     Task<object> MarkSheetAsync(int examId, int userId, string? role, CancellationToken ct = default);
 
     /// <summary>Saves marks atomically; returns how many rows were sent.</summary>
-    Task<int> SaveMarksAsync(int examId, JsonNode? recordsNode, int userId, string? role, CancellationToken ct = default);
+    Task<int> SaveMarksAsync(int examId, ExamMarksRequestDto request, int userId, string? role, CancellationToken ct = default);
 
     /// <summary>Totals, percentage, grade and rank for every student who has marks in the exam.</summary>
     Task<ExamsService.Results> ResultsAsync(int examId, GradingPolicy? policy = null, CancellationToken ct = default);

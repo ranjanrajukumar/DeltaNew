@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+using SchoolERP.Contracts.DTOs.Attendance;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Attendance;
 using SchoolERP.Application.Modules.Leave;
@@ -11,13 +11,13 @@ public interface IAttendanceExtrasService
 {
     Task<object> PeriodRosterAsync(int classId, DateOnly date, int period, CancellationToken ct = default);
 
-    Task<int> SavePeriodAsync(JsonObject? json, CancellationToken ct = default);
+    Task<int> SavePeriodAsync(PeriodAttendanceRequestDto request, CancellationToken ct = default);
 
     Task<List<object>> PeriodSummaryAsync(int classId, DateOnly from, DateOnly to, CancellationToken ct = default);
 
     Task<List<object>> AlertsAsync(DateOnly date, int? classId, CancellationToken ct = default);
 
-    Task<int> LogAlertAsync(JsonObject? json, int userId, string? userName, CancellationToken ct = default);
+    Task<int> LogAlertAsync(AbsenceAlertRequestDto request, int userId, string? userName, CancellationToken ct = default);
 
     Task<(bool Enabled, string Time, bool Sms)> AutoStatusAsync(CancellationToken ct = default);
 

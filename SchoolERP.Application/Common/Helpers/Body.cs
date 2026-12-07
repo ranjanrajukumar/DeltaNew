@@ -95,6 +95,14 @@ public sealed class Body(JsonObject? json)
         _ => v.ToJsonString(),
     };
 
+    /// <summary>A request value read as text, as a number like JS Number(): trimmed, '' (or null) is no number, otherwise it must parse.</summary>
+    public static double? AsNumber(string? text)
+    {
+        var s = text?.Trim();
+        if (string.IsNullOrEmpty(s)) return null;
+        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+    }
+
     public static double? AsNumber(JsonNode? v)
     {
         if (v is not JsonValue jv) return null;

@@ -6,6 +6,7 @@ using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Domain.Entities;
+using SchoolERP.Contracts.DTOs.HR;
 
 namespace SchoolERP.Application.Modules.HR;
 
@@ -45,12 +46,12 @@ public sealed partial class RecruitmentService(
         }).ToList();
     }
 
-    public async Task<int> SaveOpeningAsync(int? id, Body b, CancellationToken ct = default)
+    public async Task<int> SaveOpeningAsync(int? id, JobOpeningRequestDto request, CancellationToken ct = default)
     {
-        if (b.IsBlankTrimmed("title")) throw HttpException.BadRequest("Job title is required");
-        var count = !b.Has("vacancies") || (b.Raw("vacancies") is JsonValue v && v.TryGetValue<string>(out var s) && s == "") ? 1 : b.Num("vacancies") ?? double.NaN;
+        if (string.IsNullOrWhiteSpace(request.Title)) throw HttpException.BadRequest("Job title is required");
+        var count = string.IsNullOrEmpty(request.Vacancies) ? 1 : Body.AsNumber(JsonValue.Create(request.Vacancies)) ?? double.NaN;
         if (double.IsNaN(count) || count != Math.Floor(count) || count < 1) throw HttpException.BadRequest("Vacancies must be at least 1");
-        var status = b.Truthy("status") ? b.Str("status") : null;
+        var status = string.IsNullOrEmpty(request.Status) ? null : request.Status;
         if (status is not null && status is not ("open" or "closed")) throw HttpException.BadRequest("Status must be open or closed");
 
         JobOpening opening;
@@ -65,11 +66,11 @@ public sealed partial class RecruitmentService(
             var hired = await applicants.HiredCountAsync(id.Value, ct);
             if (count < hired) throw HttpException.Conflict($"{hired} people are already hired, so vacancies cannot go below that");
         }
-        opening.Title = b.Trimmed("title");
-        opening.DepartmentId = b.Truthy("departmentId") ? b.Int("departmentId") : null;
+        opening.Title = request.Title.Trim();
+        opening.DepartmentId = request.DepartmentId is 0 ? null : request.DepartmentId;
         opening.Vacancies = (int)count;
-        opening.Description = b.Truthy("description") ? b.Str("description") : null;
-        opening.ClosingDate = b.Truthy("closingDate") ? b.Date("closingDate") ?? throw HttpException.BadRequest("Invalid value in the request") : null;
+        opening.Description = string.IsNullOrEmpty(request.Description) ? null : request.Description;
+        opening.ClosingDate = request.ClosingDate;
         if (status is not null) opening.Status = status;
         await unitOfWork.SaveChangesAsync(ct);
         return opening.Id;
@@ -94,17 +95,18 @@ public sealed partial class RecruitmentService(
             return o;
         }).ToList();
 
-    public async Task<int> AddApplicantAsync(Body b, CancellationToken ct = default)
+    public async Task<int> AddApplicantAsync(JobApplicantRequestDto request, CancellationToken ct = default)
     {
-        var openingId = b.Int("openingId");
+        var openingId = request.OpeningId;
         var opening = openingId is null ? null : await openings.GetAsync(openingId.Value, ct);
         if (opening is null) throw HttpException.NotFound("Opening not found");
         if (opening.Status != "open") throw HttpException.Conflict("This opening is closed");
-        if (b.IsBlankTrimmed("name")) throw HttpException.BadRequest("Applicant name is required");
-        string? Opt(string key) => b.Truthy(key) ? b.Str(key) : null;
+        if (string.IsNullOrWhiteSpace(request.Name)) throw HttpException.BadRequest("Applicant name is required");
+        static string? Opt(string? value) => string.IsNullOrEmpty(value) ? null : value;
         var row = new JobApplicant
         {
-            OpeningId = opening.Id, Name = b.Trimmed("name"), Email = Opt("email"), Phone = Opt("phone"), Qualification = Opt("qualification"), Notes = Opt("notes"),
+            OpeningId = opening.Id, Name = request.Name.Trim(), Email = Opt(request.Email), Phone = Opt(request.Phone),
+            Qualification = Opt(request.Qualification), Notes = Opt(request.Notes),
         };
         applicants.Add(row);
         await unitOfWork.SaveChangesAsync(ct);
@@ -129,7 +131,7 @@ public sealed partial class RecruitmentService(
     }
 
     /// <summary>Turns an offered applicant into an active staff member, within the opening's vacancies, all in one transaction.</summary>
-    public Task<object> HireAsync(int id, Body b, CancellationToken ct = default) => unitOfWork.InTransactionAsync(async () =>
+    public Task<object> HireAsync(int id, ApplicantHireRequestDto request, CancellationToken ct = default) => unitOfWork.InTransactionAsync(async () =>
     {
         var applicant = await applicants.FindAsync(id, ct) ?? throw HttpException.NotFound("Applicant not found");
         if (applicant.Status != "offered") throw HttpException.Conflict("Only applicants who have been offered the job can be hired");
@@ -140,14 +142,14 @@ public sealed partial class RecruitmentService(
         var parts = Whitespace().Split(applicant.Name.Trim());
         var staff = new Staff
         {
-            StaffNo = b.Trimmed("staffNo") is { Length: > 0 } no ? no : await staffService.NextStaffNoAsync(ct),
+            StaffNo = request.StaffNo?.Trim() is { Length: > 0 } no ? no : await staffService.NextStaffNoAsync(ct),
             FirstName = parts[0],
             LastName = parts.Length > 1 ? string.Join(' ', parts[1..]) : "-",
             Designation = opening.Title,
             DepartmentId = opening.DepartmentId,
             Phone = applicant.Phone,
             Email = applicant.Email,
-            JoinDate = b.Truthy("joinDate") ? b.Date("joinDate") ?? throw HttpException.BadRequest("Invalid value in the request") : Clock.Today(),
+            JoinDate = request.JoinDate ?? Clock.Today(),
         };
         staffRepo.Add(staff);
         await unitOfWork.SaveChangesAsync(ct);

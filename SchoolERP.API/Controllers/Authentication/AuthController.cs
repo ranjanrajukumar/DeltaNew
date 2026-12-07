@@ -6,7 +6,7 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Modules.Authentication;
 using SchoolERP.API.Extensions;
-using SchoolERP.Contracts.Platform;
+using SchoolERP.Contracts.DTOs.Platform;
 
 namespace SchoolERP.API.Controllers;
 
@@ -21,10 +21,9 @@ public sealed class AuthController(IAuthService auth, LoginLimiter limiter) : Co
 
     /// <summary>Sign in with an email (or a student's admission number) and password.</summary>
     [HttpPost("auth/login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequestDto request, CancellationToken ct)
+    public async Task<IActionResult> Login([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LoginRequestDto? request, CancellationToken ct)
     {
-        var body = RequestDtoMapper.ToBody(request);
-        var email = body.Str("email");
+        var email = request?.Email;
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString();
         var wait = limiter.SecondsToWait(ip, email);
         if (wait > 0)
@@ -34,8 +33,7 @@ public sealed class AuthController(IAuthService auth, LoginLimiter limiter) : Co
         }
 
         var userAgent = Request.Headers.UserAgent.ToString();
-        var password = body.Raw("password") is JsonValue v && v.TryGetValue<string>(out var p) ? p : null;
-        var result = await auth.LoginAsync(email, password, ct);
+        var result = await auth.LoginAsync(email, request?.Password, ct);
         if (result is null)
         {
             limiter.RecordFailure(ip, email);
@@ -55,10 +53,9 @@ public sealed class AuthController(IAuthService auth, LoginLimiter limiter) : Co
     /// <summary>{ currentPassword, newPassword }: anyone signed in, and the only thing a temporary password may do.</summary>
     [HttpPost("auth/change-password")]
     [RequireAuth]
-    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequestDto request, CancellationToken ct)
+    public async Task<IActionResult> ChangePassword([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ChangePasswordRequestDto? request, CancellationToken ct)
     {
-        var body = RequestDtoMapper.ToBody(request);
-        await auth.ChangePasswordAsync(body.Str("currentPassword"), body.Raw("newPassword"), ct);
+        await auth.ChangePasswordAsync(request?.CurrentPassword, request?.NewPassword, ct);
         return Ok(new { ok = true });
     }
 }

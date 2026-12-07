@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using SchoolERP.Application.Common.Exceptions;
 using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Common.Interfaces;
@@ -7,6 +6,7 @@ using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Modules.Messaging;
 using SchoolERP.Application.Modules.Settings;
+using SchoolERP.Contracts.DTOs.Attendance;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Attendance;
@@ -50,17 +50,17 @@ public sealed class AttendanceExtrasService(
     }
 
     /// <summary>{ classId, date, period, subjectId?, records: [{ studentId, status }] }. Returns how many were saved.</summary>
-    public async Task<int> SavePeriodAsync(JsonObject? json, CancellationToken ct = default)
+    public async Task<int> SavePeriodAsync(PeriodAttendanceRequestDto request, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        if (!b.Truthy("classId") || !b.Truthy("date") || !b.Truthy("period")) throw HttpException.BadRequest("classId, date and period are required");
-        var classId = b.Int("classId");
+        if (request.ClassId is null or 0 || request.Date is null || request.Period is null or 0)
+            throw HttpException.BadRequest("classId, date and period are required");
+        var classId = request.ClassId;
         if (classId is null || !await periodMarks.ClassExistsAsync(classId.Value, ct)) throw HttpException.NotFound("Class not found");
-        var date = b.Date("date") ?? throw HttpException.BadRequest("Invalid value in the request");
-        var period = b.Int("period") ?? throw HttpException.BadRequest("Invalid value in the request");
-        int? subjectId = b.Truthy("subjectId") ? b.Int("subjectId") : null;
-        var records = (json?["records"] as JsonArray ?? []).Select(n => new Body(n as JsonObject))
-            .Select(r => (StudentId: r.Int("studentId") ?? 0, Status: r.Str("status"))).ToList();
+        var date = request.Date.Value;
+        var period = request.Period.Value;
+        int? subjectId = request.SubjectId is { } s && s != 0 ? s : null;
+        var records = (request.Records ?? [])
+            .Select(r => (StudentId: r?.StudentId ?? 0, Status: r?.Status)).ToList();
 
         var members = (await periodMarks.StudentIdsOfClassAsync(classId.Value, ct)).ToHashSet();
         if (records.Any(r => !members.Contains(r.StudentId))) throw HttpException.BadRequest("Every student must belong to the chosen class");
@@ -130,18 +130,17 @@ public sealed class AttendanceExtrasService(
     }
 
     /// <summary>{ studentId, date, method, note? }: logs that the guardian was told.</summary>
-    public async Task<int> LogAlertAsync(JsonObject? json, int userId, string? userName, CancellationToken ct = default)
+    public async Task<int> LogAlertAsync(AbsenceAlertRequestDto request, int userId, string? userName, CancellationToken ct = default)
     {
-        var b = new Body(json);
-        var method = b.Str("method");
+        var method = request.Method;
         if (method is null || !Methods.Contains(method)) throw HttpException.BadRequest($"Method must be one of {string.Join(", ", Methods)}");
-        var date = b.Truthy("date") ? b.Date("date") ?? throw HttpException.BadRequest("Invalid value in the request") : Clock.Today();
-        var studentId = b.Int("studentId");
+        var date = request.Date ?? Clock.Today();
+        var studentId = request.StudentId;
         if (studentId is null || !await marks.IsAbsentAsync(studentId.Value, date, ct))
             throw HttpException.BadRequest("That student is not marked absent on this date");
         var row = new AbsenceAlert
         {
-            StudentId = studentId.Value, Date = date, Method = method, Note = b.Truthy("note") ? b.Str("note") : null,
+            StudentId = studentId.Value, Date = date, Method = method, Note = string.IsNullOrEmpty(request.Note) ? null : request.Note,
             NotifiedBy = userId, NotifiedByName = userName,
         };
         alertRows.Add(row);

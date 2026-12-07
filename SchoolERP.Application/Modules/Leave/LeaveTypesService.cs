@@ -5,6 +5,7 @@ using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
+using SchoolERP.Contracts.DTOs.Attendance;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.Leave;
@@ -16,34 +17,29 @@ public sealed partial class LeaveTypesService(ILeaveTypeRepository leaveTypes, I
     private static readonly string[] Applies = ["staff", "student", "both"];
     private static readonly string[] Approvers = ["admin", "class_teacher", "department_head"];
 
-    private static int? OptionalDays(Body b, string key, string label)
+    private static int? OptionalDays(double? value, string label)
     {
-        if (b.IsBlank(key)) return null;
-        if (b.Num(key) is not { } n || n != Math.Floor(n) || n < 0 || n > 365)
+        if (value is not { } n) return null;
+        if (n != Math.Floor(n) || n < 0 || n > 365)
             throw HttpException.BadRequest($"{label} must be a whole number from 0 to 365");
         return (int)n;
     }
 
-    /// <summary>body.x !== false && body.x !== 'false'</summary>
-    private static bool NotFalse(Body b, string key) =>
-        !(b.Raw(key) is System.Text.Json.Nodes.JsonValue v
-          && ((v.TryGetValue<bool>(out var x) && !x) || (v.TryGetValue<string>(out var s) && s == "false")));
-
-    private static void Apply(Body b, LeaveType t)
+    private static void Apply(LeaveTypeRequestDto request, LeaveType t)
     {
-        var name = b.Trimmed("name");
+        var name = (request.Name ?? "").Trim();
         if (name == "" || name.Length > 60) throw HttpException.BadRequest("Name is required (60 characters at most)");
-        var applies = b.Str("appliesTo");
+        var applies = request.AppliesTo;
         if (applies is null || !Applies.Contains(applies)) throw HttpException.BadRequest("Applies to must be staff, student or both");
-        var approver = b.Raw("approver") is null ? "admin" : b.Str("approver");
-        if (approver is null || !Approvers.Contains(approver)) throw HttpException.BadRequest("Approver must be admin, class_teacher or department_head");
+        var approver = request.Approver ?? "admin";
+        if (!Approvers.Contains(approver)) throw HttpException.BadRequest("Approver must be admin, class_teacher or department_head");
         t.Name = name;
         t.AppliesTo = applies;
         t.Approver = approver;
-        t.Paid = NotFalse(b, "paid");
-        t.YearlyDays = OptionalDays(b, "yearlyDays", "Yearly days");
-        t.AutoApproveDays = OptionalDays(b, "autoApproveDays", "Auto-approve days");
-        t.Active = NotFalse(b, "active");
+        t.Paid = request.Paid != false; // body.paid !== false && body.paid !== 'false'
+        t.YearlyDays = OptionalDays(request.YearlyDays, "Yearly days");
+        t.AutoApproveDays = OptionalDays(request.AutoApproveDays, "Auto-approve days");
+        t.Active = request.Active != false;
     }
 
     /// <summary>Leave types; <paramref name="kind"/> keeps those that apply to it; inactive ones are hidden unless <paramref name="all"/>.</summary>
@@ -63,20 +59,20 @@ public sealed partial class LeaveTypesService(ILeaveTypeRepository leaveTypes, I
     private Task<bool> NameTakenAsync(string name, int? exceptId, CancellationToken ct) =>
         leaveTypes.NameTakenAsync(name, exceptId, ct);
 
-    public async Task<int> CreateAsync(Body body, CancellationToken ct = default)
+    public async Task<int> CreateAsync(LeaveTypeRequestDto request, CancellationToken ct = default)
     {
         var t = new LeaveType();
-        Apply(body, t);
+        Apply(request, t);
         if (await NameTakenAsync(t.Name, null, ct)) throw HttpException.Conflict("A leave type with that name already exists");
         leaveTypes.Add(t);
         await unitOfWork.SaveChangesAsync(ct);
         return t.Id;
     }
 
-    public async Task UpdateAsync(int id, Body body, CancellationToken ct = default)
+    public async Task UpdateAsync(int id, LeaveTypeRequestDto request, CancellationToken ct = default)
     {
         var t = await leaveTypes.FindAsync(id, ct) ?? throw HttpException.NotFound("Leave type not found");
-        Apply(body, t);
+        Apply(request, t);
         if (await NameTakenAsync(t.Name, id, ct)) throw HttpException.Conflict("A leave type with that name already exists");
         await unitOfWork.SaveChangesAsync(ct);
     }

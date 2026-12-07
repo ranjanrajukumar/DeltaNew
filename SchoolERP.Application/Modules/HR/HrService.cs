@@ -9,6 +9,7 @@ using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Application.Modules.Attendance;
 using SchoolERP.Application.Modules.Leave;
+using SchoolERP.Contracts.DTOs.HR;
 using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Application.Modules.HR;
@@ -79,8 +80,13 @@ public sealed partial class HrService(
         }, ct);
     }
 
-    public static IEnumerable<(int, string?)> ReadMarks(JsonNode? records) =>
-        (records as JsonArray ?? []).Select(n => new Body(n as JsonObject)).Select(r => (r.Int("staffId") ?? 0, r.Str("status")));
+    /// <summary>{ date, records: [{ staffId, status }] } as sent.</summary>
+    public Task SaveAttendanceAsync(StaffAttendanceRequestDto request, CancellationToken ct = default) =>
+        SaveAttendanceAsync(request.Date, ReadMarks(request.Records), ct);
+
+    /// <summary>The records sent as [{ staffId, status }]; a missing staff id is 0.</summary>
+    public static List<(int StaffId, string? Status)> ReadMarks(IEnumerable<StaffAttendanceMarkDto?>? records) =>
+        (records ?? []).Select(r => (r?.StaffId ?? 0, r?.Status)).ToList();
 
     /// <summary>The signed-in staff member's own marks for a month (default: this month), newest first.</summary>
     public async Task<List<object>> MyAttendanceAsync(int staffId, string? month, CancellationToken ct = default)
@@ -112,9 +118,10 @@ public sealed partial class HrService(
     }
 
     /// <summary>Saves edits made on the staff register ([{ id, date, status }] inside one month), one day at a time.</summary>
-    public async Task<object> SaveStaffMonthlyAsync(JsonObject? json, CancellationToken ct = default)
+    public async Task<object> SaveStaffMonthlyAsync(StaffMonthlyAttendanceRequestDto request, CancellationToken ct = default)
     {
-        var byDate = MonthlyRegisterService.CheckChanges(new Body(json).Str("month"), json?["changes"], ["present", "late", "absent", "leave"]);
+        var changes = request.Changes?.Select(c => MonthlyRegisterService.Change.From(c?.Id, c?.Date, c?.Status, c?.Note)).ToList();
+        var byDate = MonthlyRegisterService.CheckChanges(request.Month, changes, ["present", "late", "absent", "leave"]);
         var count = 0;
         foreach (var (date, list) in byDate)
         {
@@ -170,19 +177,19 @@ public sealed partial class HrService(
     /// Records a staff leave request. A request no longer than the type's auto-approve days (and within the yearly limit) is
     /// approved at once; anything else waits for an admin (or the department head, when the type says so).
     /// </summary>
-    public async Task<object> ApplyLeaveAsync(Body b, CancellationToken ct = default)
+    public async Task<object> ApplyLeaveAsync(StaffLeaveRequestDto request, CancellationToken ct = default)
     {
-        var type = await leaveTypes.TypeForAsync(b.Int("leaveTypeId"), "staff", ct);
-        var fromText = b.Str("fromDate");
-        var toText = b.Str("toDate");
-        if (!b.Truthy("fromDate") || !b.Truthy("toDate")) throw HttpException.BadRequest("From and to dates are required");
+        var type = await leaveTypes.TypeForAsync(request.LeaveTypeId, "staff", ct);
+        var fromText = request.FromDate;
+        var toText = request.ToDate;
+        if (string.IsNullOrEmpty(fromText) || string.IsNullOrEmpty(toText)) throw HttpException.BadRequest("From and to dates are required");
         if (string.CompareOrdinal(toText, fromText) < 0) throw HttpException.BadRequest("The end date cannot be before the start date");
         if (fromText!.Length < 4 || toText!.Length < 4 || fromText[..4] != toText[..4])
             throw HttpException.BadRequest("Split leave that crosses a year into two applications");
-        var staffId = b.Int("staffId");
+        var staffId = request.StaffId;
         if (staffId is null || !await staffRepo.ExistsAsync(staffId.Value, ct)) throw HttpException.NotFound("Staff not found");
 
-        var span = LeaveTypesService.LeaveSpan(b.Str("dayPart"), b.Str("fromTime"), b.Str("toTime"), fromText, toText);
+        var span = LeaveTypesService.LeaveSpan(request.DayPart, request.FromTime, request.ToTime, fromText, toText);
         // overlapping an existing live request is almost always a mistake
         var clash = await leaves.FindClashAsync(staffId.Value, span.FromDate, span.ToDate, ct);
         if (clash is not null)
@@ -198,7 +205,7 @@ public sealed partial class HrService(
         var row = new LeaveRequest
         {
             StaffId = staffId.Value, Type = type.Name, LeaveTypeId = type.Id, FromDate = span.FromDate, ToDate = span.ToDate, Days = span.Days,
-            DayPart = span.DayPart, FromTime = span.FromTime, ToTime = span.ToTime, Reason = b.Truthy("reason") ? b.Str("reason") : null,
+            DayPart = span.DayPart, FromTime = span.FromTime, ToTime = span.ToTime, Reason = string.IsNullOrEmpty(request.Reason) ? null : request.Reason,
         };
         if (auto)
         {

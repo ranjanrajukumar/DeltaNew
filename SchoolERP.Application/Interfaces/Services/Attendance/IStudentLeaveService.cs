@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
-using SchoolERP.Application.Common.Helpers;
 using SchoolERP.Application.Modules.Attendance;
+using SchoolERP.Contracts.DTOs.Attendance;
 using SchoolERP.Application.Modules.Leave;
 using SchoolERP.Domain.Entities;
 
@@ -14,7 +14,7 @@ public interface IStudentLeaveService
 
     Task<List<JsonObject>> ListAsync(string? status, int? studentId, int? classId, StudentLeaveService.Decider? viewer, CancellationToken ct = default);
 
-    Task<int> ApplyAsync(Body body, int? requestedBy, string requestedByRole = "staff", CancellationToken ct = default);
+    Task<int> ApplyAsync(StudentLeaveRequestDto request, int? requestedBy, string requestedByRole = "staff", CancellationToken ct = default);
 
     Task DecideAsync(int id, string decision, string? remarks, StudentLeaveService.Decider decider, CancellationToken ct = default);
 
