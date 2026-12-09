@@ -19,6 +19,7 @@ namespace SchoolERP.Application.Modules.Students;
 /// <summary>Students (the Node app's academics/students.routes.js, students.service.js and students.validation.js).</summary>
 public sealed partial class StudentsService(
     IStudentRepository students,
+    IAdmissionRepository admissions,
     IStudentQueryRepository studentQueries,
     IUserRepository users,
     IFeeRepository fees,
@@ -157,7 +158,7 @@ public sealed partial class StudentsService(
         {
             var all = await students.ListWithClassAsync(filter, ct);
             var withPhoto = await students.WithPhotoAsync(all.Select(s => s.Id).ToList(), ct);
-            return all.Select(s => WithPhotoFlag(Shape(s), withPhoto.Contains(s.Id))).ToList();
+            return await ShapeRowsAsync(all, withPhoto, ct);
         }
 
         var size = Math.Clamp(int.TryParse(query.PageSize, out var ps) && ps != 0 ? ps : 10, 1, MaxPageSize);
@@ -167,7 +168,7 @@ public sealed partial class StudentsService(
         var photos = await students.WithPhotoAsync(rows.Select(s => s.Id).ToList(), ct);
         return new
         {
-            rows = rows.Select(s => WithPhotoFlag(Shape(s), photos.Contains(s.Id))).ToList(),
+            rows = await ShapeRowsAsync(rows, photos, ct),
             total,
             page = current,
             pageSize = size,
@@ -180,6 +181,22 @@ public sealed partial class StudentsService(
     {
         json["hasPhoto"] = hasPhoto;
         return json;
+    }
+
+    private async Task<List<JsonObject>> ShapeRowsAsync(IReadOnlyList<Student> rows, HashSet<int> photos, CancellationToken ct)
+    {
+        var linked = await admissions.AdmissionsForStudentsAsync(rows.Select(s => s.Id).ToList(), ct);
+        var byStudent = linked.GroupBy(a => a.StudentId!.Value)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.Id).First());
+        return rows.Select(student =>
+        {
+            var json = WithPhotoFlag(Shape(student), photos.Contains(student.Id));
+            byStudent.TryGetValue(student.Id, out var admission);
+            json["admissionId"] = admission is null ? null : JsonValue.Create(admission.Id);
+            json["admissionStatus"] = admission?.Status;
+            json["transferredToAdmission"] = admission is not null && admission.Status != "enquiry";
+            return json;
+        }).ToList();
     }
 
     public async Task<JsonObject?> GetAsync(int id, CancellationToken ct = default)

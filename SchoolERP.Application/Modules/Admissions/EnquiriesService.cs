@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using SchoolERP.Application.Common.Exceptions;
@@ -7,6 +8,7 @@ using SchoolERP.Application.Interfaces;
 using SchoolERP.Application.Interfaces.Repositories;
 using SchoolERP.Application.Interfaces.Services;
 using SchoolERP.Contracts.DTOs.Admissions;
+using SchoolERP.Contracts.DTOs.Students;
 using SchoolERP.Domain.Entities;
 using static SchoolERP.Application.Modules.Admissions.AdmissionRules;
 
@@ -14,7 +16,8 @@ namespace SchoolERP.Application.Modules.Admissions;
 
 /// <summary>The enquiry desk: the list and its tiles, the enquiry form, follow-ups, and delete / restore / purge (enquiries.service.js).</summary>
 public sealed partial class EnquiriesService(
-    IAdmissionRepository admissions, IStudentsService studentRules, IRecordExtras extras, IUnitOfWork unitOfWork) : IEnquiriesService
+    IAdmissionRepository admissions, IStudentsService studentRules, IRecordExtras extras, ISettingsReader settings,
+    IUnitOfWork unitOfWork) : IEnquiriesService
 {
     /// <summary>Where an enquiry came from. `online` is the public apply form.</summary>
     private static readonly Dictionary<string, string> Sources = new()
@@ -44,7 +47,8 @@ public sealed partial class EnquiriesService(
             id = a.Id,
             deletedAt = a.DeletedAt,
             deletedByName = a.DeletedByName,
-            enquiryId = $"ENQ-{a.CreatedAt.ToLocalTime().Year}-{a.Id:D4}",
+            enquiryId = EnquiryNumbers.Display(a),
+            enquiryNo = EnquiryNumbers.Display(a),
             applicantName = a.ApplicantName,
             classId = a.ClassId,
             className = ClassName(a.SchoolClass),
@@ -56,6 +60,8 @@ public sealed partial class EnquiriesService(
             createdAt = a.CreatedAt,
             enquiryDate = a.EnquiryOn is { } on ? Iso(on) : a.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             status = a.Status,
+            studentId = a.StudentId,
+            transferredToRegistration = a.StudentId is not null,
             academicYear = a.AcademicYear,
             assignedToId = a.AssignedToId,
             assignedToName = a.AssignedToId is { } s ? staff.GetValueOrDefault(s) : null,
@@ -255,7 +261,7 @@ public sealed partial class EnquiriesService(
         foreach (var (key, value) in columns) Set(a, key, value);
     }
 
-    public async Task<int> CreateAsync(AdmissionFormRequestDto form, CancellationToken ct = default)
+    public async Task<(int Id, string EnquiryNo)> CreateAsync(AdmissionFormRequestDto form, CancellationToken ct = default)
     {
         if (!Sources.ContainsKey(RequestValues.Trimmed(form, "source"))) throw HttpException.BadRequest("Choose where the enquiry came from");
         var (columns, extraData) = await EnquiryDataAsync(form, null, ct);
@@ -263,11 +269,99 @@ public sealed partial class EnquiriesService(
         {
             var a = new Admission();
             Write(a, columns);
+            await EnquiryNumbers.AssignAsync(a, settings, admissions, ct);
             admissions.Add(a);
             await unitOfWork.SaveChangesAsync(ct);
             await extras.SaveAsync("admission", a.Id, extraData, ct);
-            return a.Id;
+            return (a.Id, a.EnquiryNo!);
         }, ct);
+    }
+
+    /// <summary>Creates one pending student registration from this enquiry and keeps the enquiry linked to it.</summary>
+    public async Task<JsonObject> TransferToRegistrationAsync(int id, CancellationToken ct = default) =>
+        await unitOfWork.InTransactionAsync(async () =>
+        {
+            var a = await admissions.LockAsync(id, ct) ?? throw HttpException.NotFound("Enquiry not found");
+            if (a.Status != "enquiry") throw HttpException.Conflict("Only an enquiry can be transferred to registration");
+            if (a.StudentId is { } existingId)
+                return new JsonObject { ["studentId"] = existingId, ["transferred"] = true };
+
+            var data = Json(a);
+            var (first, rest) = SplitName(a.ApplicantName);
+            data["firstName"] = first;
+            data["lastName"] = rest == "" ? "-" : rest;
+            data["admissionNo"] = null;
+            data["admissionDate"] = Clock.Today().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            data["status"] = "inactive";
+            data["registrationStatus"] = "pending";
+            data["source"] = a.Source;
+            data["referredBy"] = a.ReferredBy;
+            foreach (var (key, value) in await extras.LoadAsync("admission", a.Id, ct))
+                data[key] = value?.DeepClone();
+
+            var request = JsonSerializer.Deserialize<StudentRequestDto>(data.ToJsonString(), JsonDefaults.Options)
+                ?? throw HttpException.BadRequest("The enquiry could not be prepared for registration");
+            var errors = await studentRules.ValidateAsync(request, partial: false, admissionNoAuto: true, ct);
+            if (errors.Count > 0) throw HttpException.Invalid(errors);
+
+            var created = JsonDefaults.Node(await studentRules.CreateAsync(request, ct)) as JsonObject
+                ?? throw new InvalidOperationException("Student registration did not return an id");
+            var studentId = created["id"]?.GetValue<int>()
+                ?? throw new InvalidOperationException("Student registration did not return an id");
+            a.StudentId = studentId;
+            await unitOfWork.SaveChangesAsync(ct);
+            return new JsonObject
+            {
+                ["studentId"] = studentId,
+                ["admissionNo"] = created["admissionNo"]?.DeepClone(),
+                ["transferred"] = true,
+            };
+        }, ct);
+
+    /// <summary>Transfers selected enquiries independently so a bad row does not block the rest of the batch.</summary>
+    public async Task<JsonObject> TransferManyToRegistrationAsync(IReadOnlyList<int>? ids, CancellationToken ct = default)
+    {
+        var selected = ids?.Distinct().ToList() ?? [];
+        if (selected.Count == 0) throw HttpException.BadRequest("Select at least one enquiry to transfer");
+        if (selected.Any(id => id <= 0)) throw HttpException.BadRequest("Enquiry ids must be positive numbers");
+        if (selected.Count > 100) throw HttpException.BadRequest("Transfer up to 100 enquiries at a time");
+
+        var results = new JsonArray();
+        var successCount = 0;
+        var failedCount = 0;
+        foreach (var id in selected)
+        {
+            try
+            {
+                var result = await TransferToRegistrationAsync(id, ct);
+                results.Add(new JsonObject
+                {
+                    ["enquiryId"] = id,
+                    ["ok"] = true,
+                    ["studentId"] = result["studentId"]?.DeepClone(),
+                    ["admissionNo"] = result["admissionNo"]?.DeepClone(),
+                });
+                successCount++;
+            }
+            catch (HttpException error)
+            {
+                results.Add(new JsonObject
+                {
+                    ["enquiryId"] = id,
+                    ["ok"] = false,
+                    ["error"] = error.Message,
+                    ["status"] = error.Status,
+                });
+                failedCount++;
+            }
+        }
+
+        return new JsonObject
+        {
+            ["results"] = results,
+            ["successCount"] = successCount,
+            ["failedCount"] = failedCount,
+        };
     }
 
     /// <summary>Everything the enquiry form shows, for editing.</summary>
@@ -280,6 +374,7 @@ public sealed partial class EnquiriesService(
         json["firstName"] = first;
         json["lastName"] = rest;
         json["enquiryOn"] = a.EnquiryOn is { } on ? Iso(on) : a.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        json["enquiryNo"] = EnquiryNumbers.Display(a);
         return json;
     }
 

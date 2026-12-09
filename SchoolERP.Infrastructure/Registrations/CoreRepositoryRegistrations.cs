@@ -12,6 +12,8 @@ internal static class CoreRepositoryRegistrations
     {
         services.AddScoped<IBoardRepository, BoardRepository>();
         services.AddScoped<ISettingRepository, SettingRepository>();
+        services.AddScoped<IMasterItemRepository, MasterItemRepository>();
+        services.AddScoped<IMasterTypeRepository, MasterTypeRepository>();
         services.AddScoped<IRecordExtraRepository, RecordExtraRepository>();
         services.AddScoped<IFeeRepository, FeeRepository>();
         services.AddScoped<IRoleRightRepository, RoleRightRepository>();
@@ -22,6 +24,9 @@ internal static class CoreRepositoryRegistrations
         services.AddScoped<IMessageRepository, MessageRepository>();
         services.AddScoped<IStudentRepository, StudentRepository>();
         services.AddScoped<IStudentQueryRepository, StudentQueryRepository>();
+        services.AddScoped<IReportQueryRepository, ReportQueryRepository>();
+        services.AddScoped<IDataToolsRepository, DataToolsRepository>();
+        services.AddScoped<IBackupRepository, BackupRepository>();
 
         return services;
     }

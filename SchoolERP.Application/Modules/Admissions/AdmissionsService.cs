@@ -77,6 +77,7 @@ public sealed partial class AdmissionsService(
         await CheckDetailsAsync(studentRules, form, ct);
         var a = new Admission();
         ApplyFields(a, form);
+        await EnquiryNumbers.AssignAsync(a, settings, admissions, ct);
         admissions.Add(a);
         await unitOfWork.SaveChangesAsync(ct);
         return a.Id;
@@ -131,24 +132,33 @@ public sealed partial class AdmissionsService(
                 throw HttpException.Conflict($"The offer expired on {expiry:yyyy-MM-dd}. Extend the date under Admission Offers first.");
 
             var (first, rest) = SplitName(a.ApplicantName);
-            var admissionNo = request.AdmissionNo?.Trim() is { Length: > 0 } given ? given : await NextAdmissionNoAsync(ct);
-            var student = new Student
-            {
-                AdmissionNo = admissionNo,
-                FirstName = first,
-                LastName = rest == "" ? "-" : rest,
-                Dob = a.Dob,
-                Gender = a.Gender,
-                GuardianName = a.GuardianName,
-                GuardianPhone = a.GuardianPhone,
-                ClassId = a.ClassId,
-            };
+            var existingStudent = a.StudentId is { } linkedId
+                ? await students.FindAsync(linkedId, ct) ?? throw HttpException.Conflict("The linked registration no longer exists")
+                : null;
+            var wasExisting = existingStudent is not null;
+            var requestedNo = request.AdmissionNo?.Trim();
+            if (wasExisting && requestedNo is { Length: > 0 } && requestedNo != existingStudent!.AdmissionNo
+                && await students.AdmissionNoExistsAsync(requestedNo, ct))
+                throw HttpException.Conflict("That admission number is already in use");
+            var admissionNo = requestedNo is { Length: > 0 } ? requestedNo : existingStudent?.AdmissionNo ?? await NextAdmissionNoAsync(ct);
+            var student = existingStudent ?? new Student();
+            var needsInitialBilling = !wasExisting || student.Status == "inactive" && student.RegistrationStatus == "pending";
+            student.AdmissionNo = admissionNo;
+            student.FirstName = first;
+            student.LastName = rest == "" ? "-" : rest;
+            student.Dob = a.Dob;
+            student.Gender = a.Gender;
+            student.GuardianName = a.GuardianName;
+            student.GuardianPhone = a.GuardianPhone;
+            student.ClassId = a.ClassId;
+            student.Status = "active";
+            student.RegistrationStatus = "complete";
             // Everything collected on the application carries over to the student record.
             foreach (var (key, (from, to)) in Carried)
                 if (key != "middleName" || !string.IsNullOrEmpty(a.MiddleName)) to.SetValue(student, from.GetValue(a));
             student.Remarks = a.Remarks;
             student.AdmissionDate = Clock.Today();
-            students.Add(student);
+            if (!wasExisting) students.Add(student);
             await unitOfWork.SaveChangesAsync(ct);
 
             // the personal, parent, contact, address, qualification and official details collected at enquiry and application
@@ -160,8 +170,10 @@ public sealed partial class AdmissionsService(
             values["referredBy"] = a.ReferredBy;
             await extras.SaveAsync("student", student.Id, values, ct);
 
-            var login = await logins.CreateLoginAsync(student, ct); // shown once to the office
-            var items = a.ClassId is { } classId ? await enrolment.StructureAsync(classId, ct) : [];
+            var login = await students.LoginOfAsync(student.Id, ct) is null
+                ? await logins.CreateLoginAsync(student, ct) // shown once to the office
+                : null;
+            var items = needsInitialBilling && a.ClassId is { } classId ? await enrolment.StructureAsync(classId, ct) : [];
             foreach (var item in items) await billing.BillStudentsAsync([student.Id], item.Title, item.Amount, item.DueDate, ct);
 
             a.Status = "enrolled";
@@ -192,6 +204,65 @@ public sealed partial class AdmissionsService(
             await settings.GetStringAsync("numbering.admission", ct),
             async () => await students.MaxIdAsync(ct),
             async candidate => await students.AdmissionNoExistsAsync(candidate, ct));
+
+    /// <summary>Turns a registration into an application draft, reusing its linked enquiry when one exists.</summary>
+    public async Task<JsonObject> TransferStudentAsync(int studentId, CancellationToken ct = default) =>
+        await unitOfWork.InTransactionAsync(async () =>
+        {
+            var student = await students.FindAsync(studentId, ct) ?? throw HttpException.NotFound("Student registration not found");
+            var linked = await admissions.AdmissionsForStudentsAsync([studentId], ct);
+            if (linked.Any(a => a.Status == "enrolled"))
+                throw HttpException.Conflict("This registration is already enrolled");
+
+            var target = linked.FirstOrDefault(a => a.Status == "draft")
+                ?? linked.FirstOrDefault(a => a.Status == "enquiry");
+            if (target is null && linked.Any(a => a.Status is "applied" or "waitlisted" or "approved"))
+            {
+                var existing = linked.First(a => a.Status is "applied" or "waitlisted" or "approved");
+                return new JsonObject { ["admissionId"] = existing.Id, ["status"] = existing.Status, ["alreadyTransferred"] = true };
+            }
+
+            var studentExtras = await extras.LoadAsync("student", studentId, ct);
+            var extrasToSave = new JsonObject();
+            foreach (var key in EnquiryFields.StudentExtraKeys)
+                if (studentExtras.TryGetPropertyValue(key, out var value)) extrasToSave[key] = value?.DeepClone();
+            foreach (var key in new[] { "source", "referredBy" })
+                if (studentExtras.TryGetPropertyValue(key, out var value)) extrasToSave[key] = value?.DeepClone();
+
+            var wasNew = target is null;
+            var admission = target ?? new Admission { Status = "draft", Source = "office" };
+            admission.ApplicantName = string.Join(' ', new[] { student.FirstName, student.LastName }
+                .Where(name => !string.IsNullOrWhiteSpace(name) && name != "-"));
+            admission.Dob = student.Dob;
+            admission.Gender = student.Gender;
+            admission.GuardianName = student.GuardianName;
+            admission.GuardianPhone = student.GuardianPhone;
+            admission.ClassId = student.ClassId;
+            admission.Remarks = student.Remarks is { Length: > 255 } remarks ? remarks[..255] : student.Remarks;
+            admission.StudentId = student.Id;
+            admission.Status = "draft";
+            var source = studentExtras.TryGetPropertyValue("source", out var sourceValue) ? sourceValue?.ToString() : null;
+            if (!string.IsNullOrWhiteSpace(source) && SourceLabel.ContainsKey(source)) admission.Source = source;
+            var referredBy = studentExtras.TryGetPropertyValue("referredBy", out var referredValue) ? referredValue?.ToString() : null;
+            admission.ReferredBy = string.IsNullOrWhiteSpace(referredBy) ? admission.ReferredBy : referredBy;
+
+            foreach (var key in DetailKeys)
+            {
+                var name = char.ToUpperInvariant(key[0]) + key[1..];
+                var from = typeof(Student).GetProperty(name);
+                var to = typeof(Admission).GetProperty(name);
+                if (from is not null && to is not null) to.SetValue(admission, from.GetValue(student));
+            }
+
+            if (wasNew)
+            {
+                await EnquiryNumbers.AssignAsync(admission, settings, admissions, ct);
+                admissions.Add(admission);
+            }
+            await unitOfWork.SaveChangesAsync(ct);
+            await extras.SaveAsync("admission", admission.Id, extrasToSave, ct);
+            return new JsonObject { ["admissionId"] = admission.Id, ["status"] = admission.Status, ["alreadyTransferred"] = false };
+        }, ct);
 
     // ---------------------------------------------------------------- tests, interviews, offers
 
@@ -460,6 +531,7 @@ public sealed partial class AdmissionsService(
             Source = "online",
         };
         foreach (var (key, value) in extra) CrudService.SetValue(a, key, value);
+        await EnquiryNumbers.AssignAsync(a, settings, admissions, ct);
         admissions.Add(a);
         await unitOfWork.SaveChangesAsync(ct);
     }

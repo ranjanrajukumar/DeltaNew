@@ -29,6 +29,53 @@ public sealed class DatabaseSeeder(
         await SeedBoardRulesAsync(ct);
         await SeedLeaveTypesAsync(ct);
         await SeedLmsTagsAsync(ct);
+        await SeedMastersAsync(ct);
+    }
+
+    /// <summary>
+    /// The built-in master lists (master_types) and their starting options (the Node app's seedMasters): relation, religion,
+    /// nationality, documents... A missing built-in list is created. A list gets its starting options only when it has never had
+    /// an option, so options a school deleted stay deleted.
+    /// </summary>
+    private async Task SeedMastersAsync(CancellationToken ct)
+    {
+        var added = 0;
+        var position = 0;
+        foreach (var (key, builtIn) in Application.Modules.Settings.MastersService.BuiltIn)
+        {
+            position++;
+            var list = await db.Set<MasterType>().IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Key == key, ct);
+            if (list is null)
+            {
+                list = new MasterType { Key = key, Label = builtIn.Label, Documents = builtIn.Documents, IsSystem = true, SortOrder = position };
+                db.Add(list);
+                await db.SaveChangesAsync(ct);
+            }
+            else if (list.Delstatus || !list.IsSystem)
+            {
+                // the forms depend on this list: it is always there and always built in
+                list.Delstatus = false;
+                list.Authdel = null;
+                list.Delondt = null;
+                list.IsSystem = true;
+                await db.SaveChangesAsync(ct);
+            }
+
+            if (await db.Set<MasterItem>().IgnoreQueryFilters().AnyAsync(m => m.TypeId == list.Id, ct)) continue;
+            db.AddRange(builtIn.Defaults.Select((d, i) =>
+            {
+                var item = MasterTables.NewItem(key); // the list's own table
+                item.TypeId = list.Id;
+                item.Name = d.Name;
+                item.Required = d.Required;
+                item.SortOrder = i + 1;
+                return item;
+            }));
+            added += builtIn.Defaults.Count;
+        }
+        if (added == 0) return;
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Seeded {Count} master list options.", added);
     }
 
     /// <summary>

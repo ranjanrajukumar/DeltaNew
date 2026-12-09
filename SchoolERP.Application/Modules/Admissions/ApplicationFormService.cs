@@ -20,7 +20,7 @@ namespace SchoolERP.Application.Modules.Admissions;
 /// </summary>
 public sealed partial class ApplicationFormService(
     IAdmissionRepository admissions, IStudentsService studentRules, IRecordExtras extras, IAdmissionChoices choices,
-    IFilesService files, IUnitOfWork unitOfWork) : IApplicationFormService
+    IFilesService files, ISettingsReader settings, IUnitOfWork unitOfWork) : IApplicationFormService
 {
     private static readonly string[] DocTypes = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
 
@@ -102,6 +102,7 @@ public sealed partial class ApplicationFormService(
             var created = new Admission { Status = "draft" };
             foreach (var (k, v) in data) Write(created, k, v);
             if (string.IsNullOrEmpty(created.Source)) created.Source = "office";
+            await EnquiryNumbers.AssignAsync(created, settings, admissions, ct);
             admissions.Add(created);
             await unitOfWork.SaveChangesAsync(ct);
             await extras.SaveAsync("admission", created.Id, extraData, ct);

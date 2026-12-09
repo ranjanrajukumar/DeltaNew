@@ -143,6 +143,7 @@ public partial class ApplicationDbContext
     public DbSet<PushSubscription> PushSubscriptionSet => Set<PushSubscription>();
     public DbSet<LibraryMembership> LibraryMembershipSet => Set<LibraryMembership>();
     public DbSet<MasterItem> MasterItemSet => Set<MasterItem>();
+    public DbSet<MasterType> MasterTypeSet => Set<MasterType>();
     public DbSet<Asset> AssetSet => Set<Asset>();
     public DbSet<AssetMaintenance> AssetMaintenanceSet => Set<AssetMaintenance>();
     public DbSet<PurchaseOrder> PurchaseOrderSet => Set<PurchaseOrder>();

@@ -98,8 +98,21 @@ public sealed class AdmissionsController(
     public async Task<IActionResult> Enquiries(CancellationToken ct) => Ok(await enquiries.ListAsync(QueryValues, ct));
 
     [HttpPost("enquiries")]
-    public async Task<IActionResult> CreateEnquiry([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AdmissionFormRequestDto? request, CancellationToken ct) =>
-        StatusCode(201, new { id = await enquiries.CreateAsync(request.OrEmpty(), ct) });
+    public async Task<IActionResult> CreateEnquiry([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AdmissionFormRequestDto? request, CancellationToken ct)
+    {
+        var (id, enquiryNo) = await enquiries.CreateAsync(request.OrEmpty(), ct);
+        return StatusCode(201, new { id, enquiryNo });
+    }
+
+    [HttpPost("enquiries/{id:int}/transfer-registration")]
+    public async Task<IActionResult> TransferRegistration(int id, CancellationToken ct) =>
+        Ok(await enquiries.TransferToRegistrationAsync(id, ct));
+
+    [HttpPost("enquiries/transfer-registration/bulk")]
+    public async Task<IActionResult> TransferRegistrations(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] EnquiryRegistrationTransferRequestDto? request,
+        CancellationToken ct) =>
+        Ok(await enquiries.TransferManyToRegistrationAsync(request?.Ids, ct));
 
     [HttpGet("enquiries/{id:int}")]
     public async Task<IActionResult> Enquiry(int id, CancellationToken ct) => Ok(await enquiries.GetAsync(id, ct));

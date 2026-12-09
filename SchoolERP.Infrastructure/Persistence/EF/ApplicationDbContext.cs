@@ -17,6 +17,7 @@ public partial class ApplicationDbContext(DbContextOptions<ApplicationDbContext>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
+        Configurations.MasterItemConfiguration.MapTables(modelBuilder);
     }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)

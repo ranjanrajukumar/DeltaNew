@@ -17,9 +17,12 @@ internal static class CoreServiceRegistrations
     public static IServiceCollection AddCoreServices(this IServiceCollection services)
     {
         services.AddScoped<ISettingsReader, SettingsReader>();
+        services.AddScoped<IMastersService, MastersService>();
         services.AddScoped<IRecordExtras, RecordExtras>();
         services.AddScoped<IBoardService, BoardService>();
         services.AddScoped<IFeeBilling, FeeBilling>();
+        services.AddScoped<IDataToolsService, DataToolsService>();
+        services.AddScoped<IDataImportService, DataImportService>();
 
         // Authentication and access
         services.AddSingleton<LoginLimiter>();

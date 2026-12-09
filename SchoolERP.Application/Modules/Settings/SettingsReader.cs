@@ -31,8 +31,8 @@ public sealed partial class SettingsReader(ISettingRepository settings, IUnitOfW
     private const string FormulaHelp =
         "letters, digits and dashes plus {YYYY} {YY} {MM} {TYPE} and a required {SEQ:4} (running number), e.g. ADM-{YYYY}-{SEQ:4}";
 
-    private static SettingDefinition Formula(string key, string label, string def, string? help = null) =>
-        Text($"numbering.{key}", "Auto numbering", label, 40, def, required: true, pattern: FormulaPattern(), patternHelp: FormulaHelp, help: help);
+    private static SettingDefinition Formula(string key, string label, string def, string? help = null, bool required = true) =>
+        Text($"numbering.{key}", "Auto numbering", label, 40, def, required: required, pattern: FormulaPattern(), patternHelp: FormulaHelp, help: help);
 
     public static readonly IReadOnlyList<SettingDefinition> Definitions =
     [
@@ -91,6 +91,9 @@ public sealed partial class SettingsReader(ISettingRepository settings, IUnitOfW
         Text("payment.receiptPrefix", "Payments", "Receipt number prefix", 8, "RCT", required: true,
             pattern: ReceiptPrefix(), patternHelp: "letters, digits and dashes only",
             help: "New receipts are numbered like RCT-000123. Receipts already issued keep their numbers."),
+        Formula("enquiry", "Enquiry number formula", "",
+            "Leave blank for automatic numbers like ENQ-2026-0001. A formula such as EQ/{YY}/{SEQ:5} applies to new enquiries only; existing numbers do not change.",
+            required: false),
         Formula("admission", "Admission number formula", "ADM-{YYYY}-{SEQ:4}", "Applies to new admission numbers only; existing numbers do not change."),
         Formula("staff", "Staff number formula", "STF-{YYYY}-{SEQ:4}"),
         Formula("library", "Library card number formula", "LIB-{SEQ:5}"),

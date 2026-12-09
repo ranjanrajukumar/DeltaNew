@@ -5,20 +5,51 @@ using SchoolERP.Domain.Entities;
 
 namespace SchoolERP.Infrastructure.Persistence.Configurations;
 
+/// <summary>
+/// The options of every master list, table per concrete type: each built-in list's options have a table of their own and the
+/// lists a school adds share master_items (<see cref="MasterTables"/>). Every table has the same columns, and the ids come from
+/// the one sequence master_item_ids, so /api/masters/{id} finds an option whichever table holds it.
+/// </summary>
 internal sealed class MasterItemConfiguration : IEntityTypeConfiguration<MasterItem>
 {
+    /// <summary>Maps each concrete option type to its table (called from OnModelCreating).</summary>
+    public static void MapTables(ModelBuilder modelBuilder)
+    {
+        foreach (var table in MasterTables.All)
+            modelBuilder.Entity(table.ItemType).HasBaseType(typeof(MasterItem)).ToTable(table.Name);
+    }
+
     public void Configure(EntityTypeBuilder<MasterItem> builder)
     {
-        builder.ToTable("master_items");
+        builder.UseTpcMappingStrategy();
         builder.ConfigureAudit();
         builder.HasQueryFilter(e => !e.Delstatus);
         builder.HasKey(e => e.Id);
-        builder.Property(e => e.Id).HasColumnName("id").UseIdentityColumn();
-        builder.Property(e => e.Type).HasColumnName("type").HasColumnType("nvarchar(30)").HasMaxLength(30).IsRequired();
+        builder.Property(e => e.Id).HasColumnName("id").UseSequence("master_item_ids");
+        builder.Property(e => e.TypeId).HasColumnName("type_id").IsRequired();
         builder.Property(e => e.Name).HasColumnName("name").HasColumnType("nvarchar(100)").HasMaxLength(100).IsRequired();
         builder.Property(e => e.Required).HasColumnName("required");
         builder.Property(e => e.Active).HasColumnName("active");
         builder.Property(e => e.SortOrder).HasColumnName("sort_order").HasDefaultValueSql("0");
-        builder.HasIndex(e => new { e.Type, e.Name }).IsUnique().HasDatabaseName("uq_master_item");
+        builder.HasIndex(e => new { e.TypeId, e.Name }).IsUnique().HasDatabaseName("uq_master_item");
+        builder.HasOne(e => e.MasterType).WithMany(t => t.Items).HasForeignKey(e => e.TypeId).OnDelete(DeleteBehavior.NoAction);
+    }
+}
+
+internal sealed class MasterTypeConfiguration : IEntityTypeConfiguration<MasterType>
+{
+    public void Configure(EntityTypeBuilder<MasterType> builder)
+    {
+        builder.ToTable("master_types");
+        builder.ConfigureAudit();
+        builder.HasQueryFilter(e => !e.Delstatus);
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Id).HasColumnName("id").UseIdentityColumn();
+        builder.Property(e => e.Key).HasColumnName("key").HasColumnType("nvarchar(30)").HasMaxLength(30).IsRequired();
+        builder.Property(e => e.Label).HasColumnName("label").HasColumnType("nvarchar(100)").HasMaxLength(100).IsRequired();
+        builder.Property(e => e.Documents).HasColumnName("documents");
+        builder.Property(e => e.IsSystem).HasColumnName("is_system");
+        builder.Property(e => e.SortOrder).HasColumnName("sort_order").HasDefaultValueSql("0");
+        builder.HasIndex(e => e.Key).IsUnique().HasDatabaseName("uq_master_type_key");
     }
 }

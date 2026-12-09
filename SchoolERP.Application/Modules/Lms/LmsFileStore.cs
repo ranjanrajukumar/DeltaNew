@@ -25,6 +25,14 @@ public sealed partial class LmsFileStore(IFileStorage storage)
         return key;
     }
 
+    /// <summary>Puts a file back under its own key (a backup restore), replacing any file already stored under it.</summary>
+    public async Task RestoreAsync(string key, byte[] bytes, CancellationToken ct = default)
+    {
+        var name = ObjectName(key);
+        await storage.RemoveAsync([name], ct);
+        await storage.WriteAsync(name, bytes, ct);
+    }
+
     public async Task<byte[]> GetAsync(string key, CancellationToken ct = default) =>
         await storage.ReadAsync(ObjectName(key), ct) ?? throw HttpException.NotFound("LMS file is missing from storage");
 

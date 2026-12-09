@@ -19,6 +19,8 @@ internal sealed class AdmissionConfiguration : IEntityTypeConfiguration<Admissio
         builder.HasQueryFilter(e => e.DeletedAt == null);
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Id).HasColumnName("id").UseIdentityColumn();
+        builder.Property(e => e.EnquiryNo).HasColumnName("enquiry_no").HasColumnType("nvarchar(40)").HasMaxLength(40);
+        builder.HasIndex(e => e.EnquiryNo).IsUnique().HasDatabaseName("UX_admissions_enquiry_no").HasFilter("[enquiry_no] IS NOT NULL");
         builder.Property(e => e.ApplicantName).HasColumnName("applicant_name").HasColumnType("nvarchar(160)").HasMaxLength(160).IsRequired();
         builder.Property(e => e.Dob).HasColumnName("dob").HasColumnType("date");
         builder.Property(e => e.Gender).HasColumnName("gender").HasColumnType("nvarchar(20)");

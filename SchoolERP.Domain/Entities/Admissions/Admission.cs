@@ -9,6 +9,8 @@ namespace SchoolERP.Domain.Entities;
 public class Admission : AuditableEntity, IHasCreatedAt, IHasDeletedAt
 {
     public int Id { get; set; }
+    /// <summary>The unique enquiry number, made from the numbering.enquiry formula when the record is created.</summary>
+    public string? EnquiryNo { get; set; }
     public string ApplicantName { get; set; } = null!;
     public DateOnly? Dob { get; set; }
     public string? Gender { get; set; }

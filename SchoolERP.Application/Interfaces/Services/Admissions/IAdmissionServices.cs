@@ -30,6 +30,7 @@ public interface IAdmissionsService
     Task UpdateAsync(int id, AdmissionFormRequestDto form, CancellationToken ct = default);
     Task ChangeStatusAsync(int id, string? status, CancellationToken ct = default);
     Task<JsonObject> EnrollAsync(int id, AdmissionEnrollRequestDto request, string? byName, CancellationToken ct = default);
+    Task<JsonObject> TransferStudentAsync(int studentId, CancellationToken ct = default);
 
     Task SetTestAsync(int id, AdmissionTestRequestDto request, CancellationToken ct = default);
     Task ClearTestAsync(int id, CancellationToken ct = default);
@@ -57,7 +58,10 @@ public interface IEnquiriesService
 {
     Task<object> ListAsync(IReadOnlyDictionary<string, string?> query, CancellationToken ct = default);
     Task<object> SummaryAsync(CancellationToken ct = default);
-    Task<int> CreateAsync(AdmissionFormRequestDto form, CancellationToken ct = default);
+    /// <summary>Saves a new enquiry; returns its id and the enquiry number it was given.</summary>
+    Task<(int Id, string EnquiryNo)> CreateAsync(AdmissionFormRequestDto form, CancellationToken ct = default);
+    Task<JsonObject> TransferToRegistrationAsync(int id, CancellationToken ct = default);
+    Task<JsonObject> TransferManyToRegistrationAsync(IReadOnlyList<int>? ids, CancellationToken ct = default);
     Task<JsonObject> GetAsync(int id, CancellationToken ct = default);
     Task UpdateAsync(int id, AdmissionFormRequestDto form, CancellationToken ct = default);
     Task PlanFollowUpAsync(int id, EnquiryFollowUpRequestDto request, CancellationToken ct = default);

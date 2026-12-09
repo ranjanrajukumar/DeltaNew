@@ -14,6 +14,12 @@ public sealed class AdmissionRepository(ApplicationDbContext db) : Repository<Ad
 
     private IQueryable<Admission> WithClass => Read.Include(a => a.SchoolClass);
 
+    public async Task<int?> MaxIdAsync(CancellationToken ct = default) =>
+        await Set.IgnoreQueryFilters().MaxAsync(a => (int?)a.Id, ct);
+
+    public Task<bool> EnquiryNoExistsAsync(string enquiryNo, CancellationToken ct = default) =>
+        Set.IgnoreQueryFilters().AnyAsync(a => a.EnquiryNo == enquiryNo, ct);
+
     public Task<Admission?> LockAsync(int id, CancellationToken ct = default) =>
         Set.FromSql($"SELECT * FROM admissions WITH (UPDLOCK, ROWLOCK) WHERE id = {id}").FirstOrDefaultAsync(ct);
 
@@ -22,6 +28,12 @@ public sealed class AdmissionRepository(ApplicationDbContext db) : Repository<Ad
 
     public Task<Admission?> FindIncludingDeletedAsync(int id, CancellationToken ct = default) =>
         Set.IgnoreQueryFilters().FirstOrDefaultAsync(a => a.Id == id, ct);
+
+    public Task<List<Admission>> AdmissionsForStudentsAsync(IReadOnlyCollection<int> studentIds, CancellationToken ct = default) =>
+        studentIds.Count == 0
+            ? Task.FromResult(new List<Admission>())
+            : Read.Where(a => a.StudentId != null && studentIds.Contains(a.StudentId.Value))
+                .OrderByDescending(a => a.Id).ToListAsync(ct);
 
     public Task<List<Admission>> ListWithClassAsync(string? status, CancellationToken ct = default) =>
         WithClass.Where(a => status == null || a.Status == status).OrderByDescending(a => a.Id).ToListAsync(ct);
@@ -55,6 +67,7 @@ public sealed class AdmissionRepository(ApplicationDbContext db) : Repository<Ad
             var number = t.Number ?? -1;
             q = q.Where(a =>
                 EF.Functions.Like(a.ApplicantName, like, "\\")
+                || EF.Functions.Like(a.EnquiryNo!, like, "\\")
                 || EF.Functions.Like(a.GuardianName!, like, "\\")
                 || EF.Functions.Like(a.FatherName!, like, "\\")
                 || EF.Functions.Like(a.MotherName!, like, "\\")
@@ -180,5 +193,5 @@ public sealed class AdmissionRepository(ApplicationDbContext db) : Repository<Ad
     public void RemoveDocument(ApplicationDocument document) => Db.Set<ApplicationDocument>().Remove(document);
 
     public Task<List<string>> RequiredDocumentNamesAsync(CancellationToken ct = default) =>
-        Db.Set<MasterItem>().Where(m => m.Type == "application_document" && m.Required && m.Active).Select(m => m.Name).ToListAsync(ct);
+        Db.Set<ApplicationDocumentMaster>().Where(m => m.Required && m.Active).Select(m => m.Name).ToListAsync(ct);
 }

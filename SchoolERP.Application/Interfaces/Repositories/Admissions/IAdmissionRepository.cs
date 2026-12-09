@@ -16,6 +16,12 @@ public interface IAdmissionRepository : IRepository<Admission>
         string? Tab, DateOnly Today, int? ClassId, string? Stage, string? Source, DateOnly? From, DateOnly? To, bool Visit,
         IReadOnlyList<SearchTerm> Terms);
 
+    /// <summary>The highest record id, deleted records included; null for an empty table.</summary>
+    Task<int?> MaxIdAsync(CancellationToken ct = default);
+
+    /// <summary>Whether any record, deleted ones included, already holds this enquiry number.</summary>
+    Task<bool> EnquiryNoExistsAsync(string enquiryNo, CancellationToken ct = default);
+
     /// <summary>The admission, tracked and row-locked (UPDLOCK) until the open transaction ends.</summary>
     Task<Admission?> LockAsync(int id, CancellationToken ct = default);
 
@@ -24,6 +30,9 @@ public interface IAdmissionRepository : IRepository<Admission>
 
     /// <summary>The admission even when soft-deleted, tracked.</summary>
     Task<Admission?> FindIncludingDeletedAsync(int id, CancellationToken ct = default);
+
+    /// <summary>Active admission records linked to the listed students, newest first.</summary>
+    Task<List<Admission>> AdmissionsForStudentsAsync(IReadOnlyCollection<int> studentIds, CancellationToken ct = default);
 
     /// <summary>Admissions newest first with their class, optionally of one status.</summary>
     Task<List<Admission>> ListWithClassAsync(string? status, CancellationToken ct = default);

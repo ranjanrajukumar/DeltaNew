@@ -12,7 +12,7 @@ namespace SchoolERP.API.Controllers;
 /// <summary>/api/students: any staff member reads, only an admin changes (the Node app's academics/students.routes.js).</summary>
 [ApiController]
 [Route("api/students")]
-public sealed class StudentsController(IStudentsService students, ISubjectMapService subjectMap) : ControllerBase
+public sealed class StudentsController(IStudentsService students, ISubjectMapService subjectMap, IAdmissionsService admissions) : ControllerBase
 {
     /// <summary>
     /// Students, newest first. q matches name, admission number, roll number, phones or a STU-/REG- id. Without page the
@@ -32,6 +32,10 @@ public sealed class StudentsController(IStudentsService students, ISubjectMapSer
     /// <summary>Counts for the registration dashboard tile.</summary>
     [HttpGet("registration-summary")]
     public async Task<IActionResult> RegistrationSummary(CancellationToken ct) => Ok(await students.RegistrationSummaryAsync(ct));
+
+    [HttpPost("{id:int}/transfer-admission")]
+    public async Task<IActionResult> TransferAdmission(int id, CancellationToken ct) =>
+        Ok(await admissions.TransferStudentAsync(id, ct));
 
     /// <summary>The electives a student takes, and their class's subjects with how each is taught.</summary>
     [HttpGet("{id:int}/subjects")]
