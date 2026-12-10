@@ -20,7 +20,7 @@ namespace SchoolERP.Application.Modules.Admissions;
 /// </summary>
 public sealed partial class ApplicationFormService(
     IAdmissionRepository admissions, IStudentsService studentRules, IRecordExtras extras, IAdmissionChoices choices,
-    IFilesService files, ISettingsReader settings, IUnitOfWork unitOfWork) : IApplicationFormService
+    IFilesService files, ISettingsReader settings, IUnitOfWork unitOfWork, IStudentImageRepository images) : IApplicationFormService
 {
     private static readonly string[] DocTypes = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
 
@@ -53,9 +53,12 @@ public sealed partial class ApplicationFormService(
     private static int SentCount(AdmissionFormRequestDto form) =>
         typeof(AdmissionFormRequestDto).GetProperties().Count(p => p.GetValue(form) is not null);
 
-    private static object ShapeDocument(ApplicationDocument d) => new
+    private const string Form = StudentImages.AdmissionForm;
+
+    private static object ShapeDocument(StudentImageInfo d) => new
     {
-        id = d.Id, title = d.Title, name = d.OriginalName, mimeType = d.MimeType, size = d.Size, uploadedAt = d.CreatedAt,
+        id = d.IdCode, title = d.Category, name = StudentImages.FileName(d.Category, d.MimeType), mimeType = d.MimeType, size = d.Size,
+        uploadedAt = d.UploadedOn, masterId = d.MasterId,
     };
 
     public async Task<JsonObject> GetAsync(int id, CancellationToken ct = default)
@@ -67,7 +70,7 @@ public sealed partial class ApplicationFormService(
         var (first, rest) = SplitName(a.ApplicantName);
         json["firstName"] = first;
         json["lastName"] = rest;
-        json["documents"] = JsonDefaults.Node((await admissions.DocumentsAsync(id, ct)).Select(ShapeDocument).ToList());
+        json["documents"] = JsonDefaults.Node((await images.DocumentsAsync(Form, id, ct)).Select(ShapeDocument).ToList());
         json["services"] = JsonDefaults.Node(await choices.DescribeAsync(a, ct));
         return json;
     }
@@ -172,34 +175,34 @@ public sealed partial class ApplicationFormService(
         if (bytes.Length > FilesService.MaxBytes) throw HttpException.BadRequest($"A file must be {FilesService.MaxBytes / 1024 / 1024} MB or smaller");
         var mime = FilesService.Sniff(bytes);
         if (mime is null || !DocTypes.Contains(mime)) throw HttpException.BadRequest("Only PDF, JPG, PNG or WebP files are allowed");
-        if (await admissions.CountDocumentsAsync(id, ct) >= 10) throw HttpException.BadRequest("An application can have at most 10 documents");
-        var cleanTitle = (title ?? "").Trim();
-        var doc = new ApplicationDocument
+        if (await images.CountDocumentsAsync(Form, id, ct) >= 10) throw HttpException.BadRequest("An application can have at most 10 documents");
+        // the document's name: the slot's title (a Master data entry), else the file name without its extension
+        var category = (title ?? "").Trim() is { Length: > 0 } t ? t : Extension().Replace(string.IsNullOrEmpty(name) ? "Document" : name, "");
+        if (category.Length > 160) category = category[..160];
+        if (StudentImages.PictureCategories.Contains(category, StringComparer.OrdinalIgnoreCase)) category += " (document)";
+        var doc = new StudentImage
         {
-            AdmissionId = id,
-            Title = cleanTitle == "" ? null : cleanTitle.Length > 100 ? cleanTitle[..100] : cleanTitle,
-            OriginalName = string.IsNullOrEmpty(name) ? "document" : name.Length > 255 ? name[..255] : name,
-            MimeType = mime,
-            Size = bytes.Length,
-            Data = Convert.ToBase64String(bytes),
-            UploadedByName = byName,
+            StudentId = id, FormName = Form, Category = category, Picture = bytes, UploadedOn = DateTime.UtcNow,
+            UploadedBy = byName, MasterId = await images.MasterIdAsync("application_document", category, ct),
         };
-        admissions.AddDocument(doc);
+        images.Add(doc);
         await unitOfWork.SaveChangesAsync(ct);
-        return new { id = doc.Id, title = doc.Title, name = doc.OriginalName, mimeType = mime, size = doc.Size };
+        return new { id = doc.IdCode, title = doc.Category, name = StudentImages.FileName(category, mime), mimeType = mime, size = bytes.Length };
     }
 
     public async Task<FilesService.Download> ReadDocumentAsync(int id, int docId, CancellationToken ct = default)
     {
-        var doc = await admissions.FindDocumentAsync(id, docId, ct) ?? throw HttpException.NotFound("Document not found");
-        return new FilesService.Download(doc.MimeType, doc.OriginalName, Convert.FromBase64String(doc.Data));
+        var doc = await images.FindAsync(Form, id, docId, ct) ?? throw HttpException.NotFound("Document not found");
+        var mime = StudentImages.MimeOf(doc.Picture);
+        return new FilesService.Download(mime, StudentImages.FileName(doc.Category, mime), doc.Picture);
     }
 
     public async Task RemoveDocumentAsync(int id, int docId, CancellationToken ct = default)
     {
         if ((await admissions.GetAsync(id, ct))?.Status == "enrolled") throw HttpException.Conflict("An enrolled applicant has no application to change");
-        var doc = await admissions.FindDocumentAsync(id, docId, ct) ?? throw HttpException.NotFound("Document not found");
-        admissions.RemoveDocument(doc);
+        var doc = await images.FindAsync(Form, id, docId, ct) ?? throw HttpException.NotFound("Document not found");
+        if (StudentImages.PictureCategories.Contains(doc.Category)) throw HttpException.NotFound("Document not found");
+        images.Remove(doc);
         await unitOfWork.SaveChangesAsync(ct);
     }
 
@@ -207,7 +210,7 @@ public sealed partial class ApplicationFormService(
     private async Task<List<string>> MissingDocumentsAsync(int admissionId, CancellationToken ct)
     {
         var required = await admissions.RequiredDocumentNamesAsync(ct);
-        var have = (await admissions.DocumentsAsync(admissionId, ct)).Select(d => (d.Title ?? "").ToLowerInvariant()).ToHashSet();
+        var have = (await images.DocumentsAsync(Form, admissionId, ct)).Select(d => d.Category.ToLowerInvariant()).ToHashSet();
         return required.Where(n => !have.Contains(n.ToLowerInvariant())).ToList();
     }
 
@@ -218,28 +221,30 @@ public sealed partial class ApplicationFormService(
     public async Task<List<string>> CarryOverToStudentAsync(int admissionId, int studentId, string? byName, CancellationToken ct = default)
     {
         var problems = new List<string>();
-        foreach (var d in await admissions.DocumentsWithDataAsync(admissionId, ct))
+        foreach (var d in await images.DocumentsWithDataAsync(Form, admissionId, ct))
         {
             try
             {
                 await files.SaveStudentFileAsync(studentId.ToString(System.Globalization.CultureInfo.InvariantCulture), "document",
-                    d.Title is { Length: > 0 } t ? t : Extension().Replace(d.OriginalName, ""), d.OriginalName, Convert.FromBase64String(d.Data), ct);
+                    d.Category, d.Category, d.Picture, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 unitOfWork.DiscardChanges();
-                problems.Add($"{d.OriginalName}: {ex.Message}");
+                problems.Add($"{d.Category}: {ex.Message}");
             }
         }
-        foreach (var (from, to) in PhotoPairs)
+        // each of the applicant's pictures (photo, signatures, parents' photos) becomes the student's, replacing what is there
+        foreach (var category in StudentImages.PictureCategories)
         {
-            var photo = await admissions.PhotoAsync(from, admissionId, ct);
-            if (photo is null) continue;
-            await admissions.ReplacePhotoAsync(new Photo
+            var picture = await images.OwnPictureAsync(Form, admissionId, category, ct);
+            if (picture is null) continue;
+            images.RemoveRange(await images.ListTrackedAsync(StudentImages.StudentForm, studentId, [category], ct));
+            images.Add(new StudentImage
             {
-                Entity = to, EntityId = studentId, MimeType = photo.MimeType, Size = photo.Size, OriginalName = photo.OriginalName,
-                Data = photo.Data, UploadedByName = byName,
-            }, ct);
+                StudentId = studentId, FormName = StudentImages.StudentForm, Category = category, Picture = picture.Picture,
+                UploadedOn = DateTime.UtcNow, UploadedBy = byName,
+            });
             await unitOfWork.SaveChangesAsync(ct);
         }
         return problems;

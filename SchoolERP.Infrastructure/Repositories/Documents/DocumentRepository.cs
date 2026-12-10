@@ -49,5 +49,7 @@ public sealed class DocumentRepository(ApplicationDbContext db) : Repository<Doc
             .OrderBy(s => s.FirstName).ToListAsync(ct);
 
     public async Task<HashSet<int>> WithPhotoAsync(string entity, IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
-        (await Db.Set<Photo>().Where(p => p.Entity == entity && ids.Contains(p.EntityId)).Select(p => p.EntityId).ToListAsync(ct)).ToHashSet();
+        StudentImages.PhotoKinds.TryGetValue(entity, out var kind)
+            ? await StudentImageLinks.OwnersAsync(Db, kind.Form, kind.Category, ids, ct)
+            : (await Db.Set<Photo>().Where(p => p.Entity == entity && ids.Contains(p.EntityId)).Select(p => p.EntityId).ToListAsync(ct)).ToHashSet();
 }

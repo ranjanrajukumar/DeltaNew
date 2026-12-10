@@ -44,7 +44,7 @@ public sealed class StudentRepository(ApplicationDbContext db) : Repository<Stud
     public async Task<HashSet<int>> WithPhotoAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
         ids.Count == 0
             ? []
-            : (await Db.Set<Photo>().Where(p => p.Entity == "student" && ids.Contains(p.EntityId)).Select(p => p.EntityId).ToListAsync(ct)).ToHashSet();
+            : await StudentImageLinks.OwnersAsync(Db, StudentImages.StudentForm, StudentImages.Photo, ids, ct);
 
     public Task<bool> ClassExistsAsync(int classId, CancellationToken ct = default) => Db.Set<SchoolClass>().AnyAsync(c => c.Id == classId, ct);
 
@@ -67,8 +67,13 @@ public sealed class StudentRepository(ApplicationDbContext db) : Repository<Stud
     public Task<List<Admission>> EnrolledAdmissionsAsync(int studentId, CancellationToken ct = default) =>
         Db.Set<Admission>().Where(a => a.StudentId == studentId && a.Status == "enrolled").ToListAsync(ct);
 
-    public Task<List<Photo>> PhotosAsync(int studentId, IReadOnlyCollection<string> entities, CancellationToken ct = default) =>
-        Db.Set<Photo>().Where(p => entities.Contains(p.Entity) && p.EntityId == studentId).ToListAsync(ct);
+    public Task<List<StudentImage>> PhotosAsync(int studentId, IReadOnlyCollection<string> entities, CancellationToken ct = default)
+    {
+        var categories = entities.Where(StudentImages.PhotoKinds.ContainsKey).Select(e => StudentImages.PhotoKinds[e])
+            .Where(k => k.Form == StudentImages.StudentForm).Select(k => k.Category).ToList();
+        return Db.Set<StudentImage>()
+            .Where(i => i.FormName == StudentImages.StudentForm && i.StudentId == studentId && categories.Contains(i.Category)).ToListAsync(ct);
+    }
 
-    public void RemovePhotos(IEnumerable<Photo> photos) => Db.Set<Photo>().RemoveRange(photos);
+    public void RemovePhotos(IEnumerable<StudentImage> photos) => Db.Set<StudentImage>().RemoveRange(photos);
 }

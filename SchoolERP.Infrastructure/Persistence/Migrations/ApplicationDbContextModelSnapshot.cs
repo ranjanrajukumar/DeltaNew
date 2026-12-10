@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209065750_AddGradeMaster";
+    public override string LastMigrationId => "20261209112703_StudentImageAuditColumns";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -893,9 +893,9 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("datetime2")
                     .HasColumnName("created_at");
 
-                b.Property<string>("Data")
+                b.Property<byte[]>("Data")
                     .IsRequired()
-                    .HasColumnType("nvarchar(max)")
+                    .HasColumnType("varbinary(max)")
                     .HasColumnName("data");
 
                 b.Property<DateTime?>("Delondt")
@@ -8216,9 +8216,9 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("datetime2")
                     .HasColumnName("created_at");
 
-                b.Property<string>("Data")
+                b.Property<byte[]>("Data")
                     .IsRequired()
-                    .HasColumnType("nvarchar(max)")
+                    .HasColumnType("varbinary(max)")
                     .HasColumnName("data");
 
                 b.Property<DateTime?>("Delondt")
@@ -10660,8 +10660,8 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("datetime2")
                     .HasColumnName("created_at");
 
-                b.Property<string>("Data")
-                    .HasColumnType("nvarchar(max)")
+                b.Property<byte[]>("Data")
+                    .HasColumnType("varbinary(max)")
                     .HasColumnName("data");
 
                 b.Property<DateTime?>("Delondt")
@@ -10842,6 +10842,92 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     });
 
                 b.HasAnnotation("Relational:JsonPropertyName", "StudentHealth");
+            });
+
+        modelBuilder.Entity("SchoolERP.Domain.Entities.StudentImage", b =>
+            {
+                var idCode = b.Property<int>("IdCode")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int")
+                    .HasColumnName("IdCode");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(idCode);
+
+                b.Property<DateTime?>("Addondt")
+                    .HasColumnType("datetime2")
+                    .HasColumnName("addondt");
+
+                b.Property<string>("Authadd")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)")
+                    .HasColumnName("authadd");
+
+                b.Property<string>("Authdel")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)")
+                    .HasColumnName("authdel");
+
+                b.Property<string>("Authedit")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)")
+                    .HasColumnName("authedit");
+
+                b.Property<string>("Category")
+                    .IsRequired()
+                    .HasMaxLength(160)
+                    .HasColumnType("nvarchar(160)")
+                    .HasColumnName("Category");
+
+                b.Property<DateTime?>("Delondt")
+                    .HasColumnType("datetime2")
+                    .HasColumnName("delondt");
+
+                b.Property<bool>("Delstatus")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(false)
+                    .HasColumnName("delstatus");
+
+                b.Property<DateTime?>("Editondt")
+                    .HasColumnType("datetime2")
+                    .HasColumnName("editondt");
+
+                b.Property<string>("FormName")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)")
+                    .HasColumnName("FormName");
+
+                b.Property<int?>("MasterId")
+                    .HasColumnType("int")
+                    .HasColumnName("MasterId");
+
+                b.Property<byte[]>("Picture")
+                    .IsRequired()
+                    .HasColumnType("image")
+                    .HasColumnName("Picture");
+
+                b.Property<int>("StudentId")
+                    .HasColumnType("int")
+                    .HasColumnName("StudentId");
+
+                b.Property<string>("UploadedBy")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)")
+                    .HasColumnName("UploadedBy");
+
+                b.Property<DateTime>("UploadedOn")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("datetime2")
+                    .HasColumnName("UploadedOn")
+                    .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                b.HasKey("IdCode");
+
+                b.HasIndex("FormName", "StudentId", "Category")
+                    .HasDatabaseName("ix_student_image_owner");
+
+                b.ToTable("tblStudentImage");
             });
 
         modelBuilder.Entity("SchoolERP.Domain.Entities.StudentLeave", b =>

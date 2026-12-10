@@ -33,7 +33,7 @@ public sealed class PortalController(IPortalService portal) : ControllerBase
         var photo = await portal.PhotoAsync(studentId, ct);
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "private, no-cache";
-        return File(Convert.FromBase64String(photo.Data), photo.MimeType);
+        return File(photo.Data, photo.MimeType);
     }
 
     [HttpGet("children/{studentId:int}/profile")]

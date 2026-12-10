@@ -13,8 +13,16 @@ public sealed class PortalRepository(ApplicationDbContext db) : IPortalRepositor
     public Task<List<Student>> StudentsWithClassAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
         Q<Student>().Include(s => s.SchoolClass).Where(s => ids.Contains(s.Id)).OrderBy(s => s.FirstName).ToListAsync(ct);
 
-    public Task<Photo?> StudentPhotoAsync(int studentId, CancellationToken ct = default) =>
-        Q<Photo>().FirstOrDefaultAsync(p => p.Entity == "student" && p.EntityId == studentId, ct);
+    /// <summary>The student's photo from tblStudentImage, as a read-only Photo.</summary>
+    public async Task<Photo?> StudentPhotoAsync(int studentId, CancellationToken ct = default)
+    {
+        var image = await StudentImageLinks.PictureAsync(db, StudentImages.StudentForm, studentId, StudentImages.Photo, ct);
+        return image is null ? null : new Photo
+        {
+            Entity = "student", EntityId = studentId, MimeType = StudentImages.MimeOf(image.Picture), Size = image.Picture.Length,
+            Data = image.Picture, UploadedByName = image.UploadedBy, CreatedAt = image.UploadedOn, UpdatedAt = image.UploadedOn,
+        };
+    }
 
     public Task<Staff?> StaffAsync(int id, CancellationToken ct = default) => Q<Staff>().FirstOrDefaultAsync(s => s.Id == id, ct);
 

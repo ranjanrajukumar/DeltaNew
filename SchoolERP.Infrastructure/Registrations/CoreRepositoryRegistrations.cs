@@ -23,6 +23,8 @@ internal static class CoreRepositoryRegistrations
         services.AddScoped<IPushSubscriptionRepository, PushSubscriptionRepository>();
         services.AddScoped<IMessageRepository, MessageRepository>();
         services.AddScoped<IStudentRepository, StudentRepository>();
+        services.AddScoped<IPhotoRepository, PhotoRepository>();
+        services.AddScoped<IStudentImageRepository, StudentImageRepository>();
         services.AddScoped<IStudentQueryRepository, StudentQueryRepository>();
         services.AddScoped<IReportQueryRepository, ReportQueryRepository>();
         services.AddScoped<IDataToolsRepository, DataToolsRepository>();

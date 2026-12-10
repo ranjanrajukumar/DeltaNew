@@ -133,6 +133,8 @@ public sealed class AdmissionRepository(ApplicationDbContext db) : Repository<Ad
 
     public async Task PurgeAsync(int id, IReadOnlyCollection<string> photoEntities, CancellationToken ct = default)
     {
+        // the applicant's pictures and documents (tblStudentImage), and anything still in the old tables
+        await Db.Set<StudentImage>().IgnoreQueryFilters().Where(i => i.FormName == StudentImages.AdmissionForm && i.StudentId == id).ExecuteDeleteAsync(ct);
         await Db.Set<Photo>().IgnoreQueryFilters().Where(p => photoEntities.Contains(p.Entity) && p.EntityId == id).ExecuteDeleteAsync(ct);
         await Db.Set<ApplicationDocument>().IgnoreQueryFilters().Where(d => d.AdmissionId == id).ExecuteDeleteAsync(ct);
         await Set.IgnoreQueryFilters().Where(a => a.Id == id).ExecuteDeleteAsync(ct);
@@ -140,16 +142,10 @@ public sealed class AdmissionRepository(ApplicationDbContext db) : Repository<Ad
 
     // ---------------------------------------------------------------- photos, staff, years, classes
 
-    public async Task<HashSet<int>> WithPhotoAsync(string entity, IReadOnlyCollection<int> ids, CancellationToken ct = default) =>
-        ids.Count == 0 ? [] : (await Db.Set<Photo>().Where(p => p.Entity == entity && ids.Contains(p.EntityId)).Select(p => p.EntityId).ToListAsync(ct)).ToHashSet();
-
-    public Task<Photo?> PhotoAsync(string entity, int entityId, CancellationToken ct = default) =>
-        Db.Set<Photo>().AsNoTracking().FirstOrDefaultAsync(p => p.Entity == entity && p.EntityId == entityId, ct);
-
-    public async Task ReplacePhotoAsync(Photo photo, CancellationToken ct = default)
+    public async Task<HashSet<int>> WithPhotoAsync(string entity, IReadOnlyCollection<int> ids, CancellationToken ct = default)
     {
-        Db.Set<Photo>().RemoveRange(await Db.Set<Photo>().Where(p => p.Entity == photo.Entity && p.EntityId == photo.EntityId).ToListAsync(ct));
-        Db.Set<Photo>().Add(photo);
+        if (ids.Count == 0 || !StudentImages.PhotoKinds.TryGetValue(entity, out var kind)) return [];
+        return await StudentImageLinks.OwnersAsync(Db, kind.Form, kind.Category, ids, ct);
     }
 
     public async Task<Dictionary<int, string>> StaffNamesAsync(CancellationToken ct = default) =>
@@ -168,29 +164,7 @@ public sealed class AdmissionRepository(ApplicationDbContext db) : Repository<Ad
     public Task<List<SchoolClass>> ClassesAsync(CancellationToken ct = default) =>
         Db.Set<SchoolClass>().AsNoTracking().OrderBy(c => c.Name).ThenBy(c => c.Section).ToListAsync(ct);
 
-    // ---------------------------------------------------------------- documents
-
-    public Task<List<ApplicationDocument>> DocumentsAsync(int admissionId, CancellationToken ct = default) =>
-        Db.Set<ApplicationDocument>().AsNoTracking().Where(d => d.AdmissionId == admissionId).OrderBy(d => d.Id)
-            .Select(d => new ApplicationDocument
-            {
-                Id = d.Id, AdmissionId = d.AdmissionId, Title = d.Title, OriginalName = d.OriginalName, MimeType = d.MimeType,
-                Size = d.Size, Data = "", CreatedAt = d.CreatedAt,
-            })
-            .ToListAsync(ct);
-
-    public Task<List<ApplicationDocument>> DocumentsWithDataAsync(int admissionId, CancellationToken ct = default) =>
-        Db.Set<ApplicationDocument>().AsNoTracking().Where(d => d.AdmissionId == admissionId).OrderBy(d => d.Id).ToListAsync(ct);
-
-    public Task<int> CountDocumentsAsync(int admissionId, CancellationToken ct = default) =>
-        Db.Set<ApplicationDocument>().CountAsync(d => d.AdmissionId == admissionId, ct);
-
-    public Task<ApplicationDocument?> FindDocumentAsync(int admissionId, int docId, CancellationToken ct = default) =>
-        Db.Set<ApplicationDocument>().FirstOrDefaultAsync(d => d.Id == docId && d.AdmissionId == admissionId, ct);
-
-    public void AddDocument(ApplicationDocument document) => Db.Set<ApplicationDocument>().Add(document);
-
-    public void RemoveDocument(ApplicationDocument document) => Db.Set<ApplicationDocument>().Remove(document);
+    // ---------------------------------------------------------------- documents (their files are in tblStudentImage)
 
     public Task<List<string>> RequiredDocumentNamesAsync(CancellationToken ct = default) =>
         Db.Set<ApplicationDocumentMaster>().Where(m => m.Required && m.Active).Select(m => m.Name).ToListAsync(ct);

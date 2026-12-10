@@ -16,7 +16,8 @@ public class StudentFile : AuditableEntity, IHasCreatedAt
     public string MimeType { get; set; } = null!;
     public int Size { get; set; }
     public string StoredName { get; set; } = null!;
-    public string? Data { get; set; }
+    /// <summary>The file itself (varbinary); null only for rows saved before files moved into the database.</summary>
+    public byte[]? Data { get; set; }
     public string? UploadedByName { get; set; }
     public DateTime CreatedAt { get; set; }
 

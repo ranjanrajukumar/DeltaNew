@@ -70,11 +70,6 @@ public interface IAdmissionRepository : IRepository<Admission>
     /// <summary>Which of these records have a stored photo of this kind.</summary>
     Task<HashSet<int>> WithPhotoAsync(string entity, IReadOnlyCollection<int> ids, CancellationToken ct = default);
 
-    Task<Photo?> PhotoAsync(string entity, int entityId, CancellationToken ct = default);
-
-    /// <summary>Replaces the photo of this kind on a record.</summary>
-    Task ReplacePhotoAsync(Photo photo, CancellationToken ct = default);
-
     Task<Dictionary<int, string>> StaffNamesAsync(CancellationToken ct = default);
 
     Task<Staff?> StaffAsync(int id, CancellationToken ct = default);
@@ -88,21 +83,7 @@ public interface IAdmissionRepository : IRepository<Admission>
     /// <summary>Every class by name and section.</summary>
     Task<List<SchoolClass>> ClassesAsync(CancellationToken ct = default);
 
-    // ---- application documents ----
-
-    /// <summary>The documents (without their data), oldest first.</summary>
-    Task<List<ApplicationDocument>> DocumentsAsync(int admissionId, CancellationToken ct = default);
-
-    /// <summary>The documents with their data, for copying to the student.</summary>
-    Task<List<ApplicationDocument>> DocumentsWithDataAsync(int admissionId, CancellationToken ct = default);
-
-    Task<int> CountDocumentsAsync(int admissionId, CancellationToken ct = default);
-
-    Task<ApplicationDocument?> FindDocumentAsync(int admissionId, int docId, CancellationToken ct = default);
-
-    void AddDocument(ApplicationDocument document);
-
-    void RemoveDocument(ApplicationDocument document);
+    // ---- application documents (kept in tblStudentImage, see IStudentImageRepository) ----
 
     /// <summary>The names of the active, required application documents (Master data).</summary>
     Task<List<string>> RequiredDocumentNamesAsync(CancellationToken ct = default);

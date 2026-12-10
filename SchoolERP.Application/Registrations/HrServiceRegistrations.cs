@@ -16,6 +16,7 @@ internal static class HrServiceRegistrations
         services.AddScoped<IRecruitmentService, RecruitmentService>();
         services.AddScoped<IReviewsService, ReviewsService>();
         services.AddScoped<IFilesService, FilesService>();
+        services.AddScoped<IPhotosService, PhotosService>();
 
         return services;
     }

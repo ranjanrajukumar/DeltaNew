@@ -47,8 +47,8 @@ public interface IStudentRepository : IRepository<Student>
     /// <summary>Admissions enrolled as this student, tracked.</summary>
     Task<List<Admission>> EnrolledAdmissionsAsync(int studentId, CancellationToken ct = default);
 
-    /// <summary>The photos of these kinds for this student, tracked.</summary>
-    Task<List<Photo>> PhotosAsync(int studentId, IReadOnlyCollection<string> entities, CancellationToken ct = default);
+    /// <summary>The student's pictures of these photo kinds (tblStudentImage), tracked.</summary>
+    Task<List<StudentImage>> PhotosAsync(int studentId, IReadOnlyCollection<string> entities, CancellationToken ct = default);
 
-    void RemovePhotos(IEnumerable<Photo> photos);
+    void RemovePhotos(IEnumerable<StudentImage> photos);
 }

@@ -14,7 +14,8 @@ public class Photo : AuditableEntity, IHasCreatedAt, IHasUpdatedAt, IHardDelete
     public string MimeType { get; set; } = null!;
     public int Size { get; set; }
     public string? OriginalName { get; set; }
-    public string Data { get; set; } = null!;
+    /// <summary>The image itself (varbinary).</summary>
+    public byte[] Data { get; set; } = null!;
     public string? UploadedByName { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

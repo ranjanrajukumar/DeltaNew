@@ -18,7 +18,7 @@ internal sealed class PhotoConfiguration : IEntityTypeConfiguration<Photo>
         builder.Property(e => e.MimeType).HasColumnName("mime_type").HasColumnType("nvarchar(30)").HasMaxLength(30).IsRequired();
         builder.Property(e => e.Size).HasColumnName("size");
         builder.Property(e => e.OriginalName).HasColumnName("original_name").HasColumnType("nvarchar(120)").HasMaxLength(120);
-        builder.Property(e => e.Data).HasColumnName("data").HasColumnType("nvarchar(max)").IsRequired();
+        builder.Property(e => e.Data).HasColumnName("data").HasColumnType("varbinary(max)").IsRequired();
         builder.Property(e => e.UploadedByName).HasColumnName("uploaded_by_name").HasColumnType("nvarchar(100)").HasMaxLength(100);
         builder.Property(e => e.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2");
         builder.Property(e => e.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime2");

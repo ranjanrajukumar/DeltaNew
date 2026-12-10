@@ -205,7 +205,7 @@ public sealed partial class AdmissionsService(
             async () => await students.MaxIdAsync(ct),
             async candidate => await students.AdmissionNoExistsAsync(candidate, ct));
 
-    /// <summary>Turns a registration into an application draft, reusing its linked enquiry when one exists.</summary>
+    /// <summary>Turns a registration into a submitted application, reusing its linked enquiry or draft when one exists.</summary>
     public async Task<JsonObject> TransferStudentAsync(int studentId, CancellationToken ct = default) =>
         await unitOfWork.InTransactionAsync(async () =>
         {
@@ -230,7 +230,10 @@ public sealed partial class AdmissionsService(
                 if (studentExtras.TryGetPropertyValue(key, out var value)) extrasToSave[key] = value?.DeepClone();
 
             var wasNew = target is null;
-            var admission = target ?? new Admission { Status = "draft", Source = "office" };
+            // The list above is read-only: load the linked record tracked, or the changes below are never saved.
+            var admission = target is null
+                ? new Admission { Status = "draft", Source = "office" }
+                : await admissions.FindAsync(target.Id, ct) ?? throw HttpException.NotFound("Admission not found");
             admission.ApplicantName = string.Join(' ', new[] { student.FirstName, student.LastName }
                 .Where(name => !string.IsNullOrWhiteSpace(name) && name != "-"));
             admission.Dob = student.Dob;
@@ -240,7 +243,10 @@ public sealed partial class AdmissionsService(
             admission.ClassId = student.ClassId;
             admission.Remarks = student.Remarks is { Length: > 255 } remarks ? remarks[..255] : student.Remarks;
             admission.StudentId = student.Id;
-            admission.Status = "draft";
+            // A registration already holds the student's details, so it goes straight in as a submitted application:
+            // the application form's required fields and consent are not asked for again.
+            admission.Status = "applied";
+            admission.FollowUpOn = null;
             var source = studentExtras.TryGetPropertyValue("source", out var sourceValue) ? sourceValue?.ToString() : null;
             if (!string.IsNullOrWhiteSpace(source) && SourceLabel.ContainsKey(source)) admission.Source = source;
             var referredBy = studentExtras.TryGetPropertyValue("referredBy", out var referredValue) ? referredValue?.ToString() : null;
@@ -294,10 +300,21 @@ public sealed partial class AdmissionsService(
         if (Blank(request.TestDate)) throw HttpException.BadRequest("Test date is required");
         var max = Blank(request.TestMaxMarks) ? 100 : NumberOf(request.TestMaxMarks!);
         if (!(max > 0)) throw HttpException.BadRequest("Maximum marks must be above zero");
-        double? marks = Blank(request.TestMarks) ? null : NumberOf(request.TestMarks!);
-        if (marks is { } m && !(m >= 0 && m <= max)) throw HttpException.BadRequest($"Marks must be between 0 and {Number(max)}");
         var testDate = DateOf(request.TestDate);
-        if (marks is not null && testDate > Clock.Today()) throw HttpException.BadRequest("Marks cannot be entered for a test that is still in the future");
+        double? marks;
+        if (request.TestMarks is null)
+        {
+            // Not sent (the Process steps panel only schedules): keep the marks already entered, unless the test
+            // was moved to a day still ahead, which means it has not been taken yet.
+            marks = a.TestMarks is { } kept && testDate <= Clock.Today() ? (double)kept : null;
+            if (marks is { } k && k > max) throw HttpException.BadRequest($"Marks already entered ({Number(k)}) are above {Number(max)}");
+        }
+        else
+        {
+            marks = Blank(request.TestMarks) ? null : NumberOf(request.TestMarks);
+            if (marks is { } m && !(m >= 0 && m <= max)) throw HttpException.BadRequest($"Marks must be between 0 and {Number(max)}");
+            if (marks is not null && testDate > Clock.Today()) throw HttpException.BadRequest("Marks cannot be entered for a test that is still in the future");
+        }
         a.TestDate = testDate;
         a.TestMarks = marks is { } mm ? (decimal)mm : null;
         a.TestMaxMarks = (decimal)max;
@@ -320,11 +337,21 @@ public sealed partial class AdmissionsService(
         var time = request.InterviewTime!;
         if (!Time().IsMatch(time)) throw HttpException.BadRequest("Time must look like 14:30");
         if (Blank(request.InterviewPanel)) throw HttpException.BadRequest("Interview panel is required");
-        var result = Blank(request.InterviewResult) ? "pending" : request.InterviewResult!;
-        if (!InterviewResults.Contains(result)) throw HttpException.BadRequest("Unknown interview result");
         var date = DateOf(request.InterviewDate);
-        if (result != "pending" && date > Clock.Today())
-            throw HttpException.BadRequest("A result cannot be recorded for an interview that is still in the future");
+        string result;
+        if (request.InterviewResult is null)
+        {
+            // Not sent (the Process steps panel only schedules): keep the result already recorded, unless the
+            // interview was moved to a day still ahead.
+            result = date <= Clock.Today() && !Blank(a.InterviewResult) ? a.InterviewResult! : "pending";
+        }
+        else
+        {
+            result = Blank(request.InterviewResult) ? "pending" : request.InterviewResult;
+            if (!InterviewResults.Contains(result)) throw HttpException.BadRequest("Unknown interview result");
+            if (result != "pending" && date > Clock.Today())
+                throw HttpException.BadRequest("A result cannot be recorded for an interview that is still in the future");
+        }
         a.InterviewDate = date;
         a.InterviewTime = time;
         a.InterviewPanel = request.InterviewPanel!.Trim();
@@ -452,6 +479,8 @@ public sealed partial class AdmissionsService(
             sourceLabel = SourceLabel.GetValueOrDefault(a.Source, "Other"),
             testDate = a.TestDate,
             interviewDate = a.InterviewDate,
+            interviewTime = a.InterviewTime,
+            interviewPanel = a.InterviewPanel,
             offerExpiry = a.OfferExpiry,
             hasPhoto,
         };

@@ -19,7 +19,7 @@ internal sealed class ApplicationDocumentConfiguration : IEntityTypeConfiguratio
         builder.Property(e => e.OriginalName).HasColumnName("original_name").HasColumnType("nvarchar(255)").HasMaxLength(255).IsRequired();
         builder.Property(e => e.MimeType).HasColumnName("mime_type").HasColumnType("nvarchar(100)").HasMaxLength(100).IsRequired();
         builder.Property(e => e.Size).HasColumnName("size");
-        builder.Property(e => e.Data).HasColumnName("data").HasColumnType("nvarchar(max)").IsRequired();
+        builder.Property(e => e.Data).HasColumnName("data").HasColumnType("varbinary(max)").IsRequired();
         builder.Property(e => e.UploadedByName).HasColumnName("uploaded_by_name").HasColumnType("nvarchar(100)").HasMaxLength(100);
         builder.Property(e => e.CreatedAt).HasColumnName("created_at").HasColumnType("datetime2");
     }

@@ -14,7 +14,8 @@ public class ApplicationDocument : AuditableEntity, IHasCreatedAt
     public string OriginalName { get; set; } = null!;
     public string MimeType { get; set; } = null!;
     public int Size { get; set; }
-    public string Data { get; set; } = null!;
+    /// <summary>The file itself (varbinary).</summary>
+    public byte[] Data { get; set; } = null!;
     public string? UploadedByName { get; set; }
     public DateTime CreatedAt { get; set; }
 }

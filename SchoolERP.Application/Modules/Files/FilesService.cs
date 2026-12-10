@@ -16,7 +16,7 @@ namespace SchoolERP.Application.Modules.Files;
 /// </summary>
 public sealed class FilesService(
     IStudentFileRepository studentFiles, IStaffFileRepository staffFiles, IStaffRepository staffRepo, IUnitOfWork unitOfWork, IFileStorage storage,
-    ICurrentUser user) : IFilesService
+    ICurrentUser user, IStudentImageRepository images) : IFilesService
 {
     public const int MaxBytes = 5 * 1024 * 1024;
 
@@ -48,24 +48,32 @@ public sealed class FilesService(
     }
 
     /// <summary>The bytes: from the row, or from the upload folder for rows saved before files moved into the database.</summary>
-    private async Task<byte[]?> BytesAsync(string? data, string storedName, CancellationToken ct) =>
-        data is not null ? Convert.FromBase64String(data) : await storage.ReadAsync(storedName, ct);
+    private async Task<byte[]?> BytesAsync(byte[]? data, string storedName, CancellationToken ct) =>
+        data ?? await storage.ReadAsync(storedName, ct);
+
+    /// <summary>Staff files still keep their bytes as base64 text.</summary>
+    private Task<byte[]?> BytesAsync(string? data, string storedName, CancellationToken ct) =>
+        BytesAsync(data is null ? null : Convert.FromBase64String(data), storedName, ct);
 
     public sealed record Download(string MimeType, string OriginalName, byte[] Bytes);
 
-    /* ---------- Student files ---------- */
+    /* ---------- Student files (tblStudentImage, FormName "Student") ---------- */
 
-    private static JsonObject Shape(StudentFile f) => new()
+    private const string StudentForm = StudentImages.StudentForm;
+
+    private static JsonObject Shape(StudentImageInfo f) => new()
     {
-        ["id"] = f.Id, ["studentId"] = f.StudentId, ["kind"] = f.Kind, ["title"] = f.Title, ["originalName"] = f.OriginalName,
-        ["mimeType"] = f.MimeType, ["size"] = f.Size, ["uploadedByName"] = f.UploadedByName, ["createdAt"] = JsonDefaults.Node(f.CreatedAt),
+        ["id"] = f.IdCode, ["studentId"] = f.StudentId, ["kind"] = StudentImages.PictureCategories.Contains(f.Category) ? "photo" : "document",
+        ["title"] = f.Category, ["originalName"] = StudentImages.FileName(f.Category, f.MimeType), ["mimeType"] = f.MimeType, ["size"] = f.Size,
+        ["masterId"] = f.MasterId, ["uploadedByName"] = f.UploadedBy, ["createdAt"] = JsonDefaults.Node(f.UploadedOn),
     };
 
     public async Task<List<JsonObject>> ListStudentFilesAsync(string? studentId, string? kind, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(studentId)) throw HttpException.BadRequest("studentId is required");
         var id = int.TryParse(studentId, out var n) ? n : -1;
-        return (await studentFiles.ListWithoutDataAsync(id, kind, ct)).Select(Shape).ToList();
+        bool? pictures = kind switch { "photo" => true, "document" => false, _ => null };
+        return (await images.ListAsync(StudentForm, id, pictures, ct)).Select(Shape).ToList();
     }
 
     /// <summary>A student has one photo: uploading a new one replaces the old one. Documents accumulate.</summary>
@@ -79,39 +87,45 @@ public sealed class FilesService(
         var mime = Sniff(bytes!);
         if (mime is null || !Allowed[kind].Contains(mime))
             throw HttpException.BadRequest(kind == "photo" ? "A photo must be a JPEG, PNG or WebP image" : "Only PDF, JPEG, PNG or WebP files are allowed");
-        var name = Cut(string.IsNullOrEmpty(originalName) ? "file" : originalName, 255);
-        var label = (title ?? "").Trim() is { Length: > 0 } t ? t : kind == "photo" ? "Photo" : name;
 
-        var replaced = kind == "photo" ? await studentFiles.PhotosAsync(studentId, ct) : [];
-        var row = new StudentFile
+        string category;
+        int? masterId = null;
+        if (kind == "photo")
         {
-            StudentId = studentId, Kind = kind, Title = Cut(label, 160), OriginalName = name, MimeType = mime, Size = bytes!.Length,
-            StoredName = NewStoredName(), Data = Convert.ToBase64String(bytes), UploadedByName = user.Name,
-        };
-        studentFiles.Add(row);
-        await unitOfWork.SaveChangesAsync(ct);
-        if (replaced.Count > 0)
-        {
-            studentFiles.RemoveRange(replaced);
-            await unitOfWork.SaveChangesAsync(ct);
-            await storage.RemoveAsync(replaced.Select(r => r.StoredName), ct);
+            category = StudentImages.Photo;
+            images.RemoveRange(await images.ListTrackedAsync(StudentForm, studentId, [category], ct));
         }
-        return Shape(row);
+        else
+        {
+            var name = string.IsNullOrEmpty(originalName) ? "Document" : System.IO.Path.GetFileNameWithoutExtension(originalName);
+            category = Cut((title ?? "").Trim() is { Length: > 0 } t ? t : name, 160);
+            if (StudentImages.PictureCategories.Contains(category, StringComparer.OrdinalIgnoreCase)) category = Cut(category + " (document)", 160);
+            masterId = await images.MasterIdAsync("student_document", category, ct);
+        }
+        var row = new StudentImage
+        {
+            StudentId = studentId, FormName = StudentForm, Category = category, MasterId = masterId, Picture = bytes!,
+            UploadedOn = DateTime.UtcNow, UploadedBy = user.Name,
+        };
+        images.Add(row);
+        await unitOfWork.SaveChangesAsync(ct);
+        return Shape(new StudentImageInfo(row.IdCode, studentId, StudentForm, category, masterId, bytes!.Length, mime, row.UploadedOn, row.UploadedBy));
     }
 
     public async Task<Download> ReadStudentFileAsync(int id, CancellationToken ct = default)
     {
-        var row = await studentFiles.GetAsync(id, ct) ?? throw HttpException.NotFound("File not found");
-        var bytes = await BytesAsync(row.Data, row.StoredName, ct) ?? throw HttpException.NotFound("File is missing from storage");
-        return new Download(row.MimeType, row.OriginalName, bytes);
+        var row = await images.FindAsync(id, ct);
+        if (row is null || row.FormName != StudentForm) throw HttpException.NotFound("File not found");
+        var mime = StudentImages.MimeOf(row.Picture);
+        return new Download(mime, StudentImages.FileName(row.Category, mime), row.Picture);
     }
 
     public async Task DeleteStudentFileAsync(int id, CancellationToken ct = default)
     {
-        var row = await studentFiles.FindAsync(id, ct) ?? throw HttpException.NotFound("File not found");
-        studentFiles.Remove(row);
+        var row = await images.FindAsync(id, ct);
+        if (row is null || row.FormName != StudentForm) throw HttpException.NotFound("File not found");
+        images.Remove(row);
         await unitOfWork.SaveChangesAsync(ct);
-        await storage.RemoveAsync([row.StoredName], ct);
     }
 
     /* ---------- Staff files ---------- */
